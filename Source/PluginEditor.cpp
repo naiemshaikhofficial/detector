@@ -1,0 +1,1875 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+#include <cmath>
+
+namespace detector
+{
+
+namespace
+{
+    // Pop-bright Aurora / Neon-Charcoal palette (vivid & punchy on pure black)
+    juce::Colour softAuroraAt(float t) noexcept
+    {
+        static constexpr uint32_t stops[7] = {
+            0xff2ef2ff, // Pop Electric Cyan
+            0xff5d8aff, // Pop Cobalt Indigo
+            0xffb85cff, // Pop Vivid Violet
+            0xffff54a8, // Pop Hot Rose
+            0xffff8a47, // Pop Tangerine
+            0xffffcf40, // Pop Solar Gold
+            0xff38f5b2  // Pop Emerald Mint
+        };
+        const float wrapped = t - std::floor(t);
+        const float scaled  = wrapped * 6.0f;
+        const int idx0      = static_cast<int>(scaled) % 6;
+        const int idx1      = (idx0 + 1) % 7;
+        const float frac    = scaled - std::floor(scaled);
+        return juce::Colour(stops[idx0]).interpolatedWith(juce::Colour(stops[idx1]), frac);
+    }
+
+    juce::Colour scaleAccentColour(int rootNote, int scaleType) noexcept
+    {
+        if (rootNote < 0)
+            return juce::Colour(0xff8e94a6);
+        // Warm soft champagne/peach for Major/Lydian/Mixolydian; cool soft aqua/lavender for Minor/Dorian/Phrygian
+        const bool isMajorFamily = (scaleType == static_cast<int>(ScaleType::Major)
+                                 || scaleType == static_cast<int>(ScaleType::Lydian)
+                                 || scaleType == static_cast<int>(ScaleType::Mixolydian)
+                                 || scaleType == static_cast<int>(ScaleType::PentatonicMajor));
+        return isMajorFamily ? juce::Colour(0xffe2b578) : juce::Colour(0xff72d5e8);
+    }
+} // namespace
+
+DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcessor& p)
+    : AudioProcessorEditor(&p),
+      audioProcessor(p),
+      modeSelector(juce::StringArray { "Auto", "Manual" },
+                   p.getAPVTS(),
+                   ParameterIDs::detectionMode,
+                   { 0, 1 },
+                   { juce::Colour(0xff72d5e8), juce::Colour(0xffd97ea8) }),
+      majorMinorSelector(juce::StringArray { "Both", "Major", "Minor" },
+                         p.getAPVTS(),
+                         ParameterIDs::majorMinorFilter,
+                         { 0, 1, 2 },
+                         { juce::Colour(0xffa985e0), juce::Colour(0xffe2b578), juce::Colour(0xff72d5e8) }),
+      pianoLeft(p.getTelemetry(), 60, 1),
+      pianoRight(p.getTelemetry(), 72, 1),
+      advancedOverlay(p.getAPVTS()),
+      timelineOverlay(p),
+      fifthsOverlay(p),
+      searchOverlay(p)
+{
+    setLookAndFeel(&customLookAndFeel);
+    setOpaque(true);
+
+    // Keep FULL native high-DPI resolution (zero pixelation when zoomed/maximized!)
+    mascotImage = juce::ImageCache::getFromMemory(BinaryData::producertoy_mascot_png,
+                                                 BinaryData::producertoy_mascot_pngSize);
+    producerToyLogo = juce::ImageCache::getFromMemory(BinaryData::producertoy_logo_png,
+                                                      BinaryData::producertoy_logo_pngSize);
+    detectorScriptLogo = juce::ImageCache::getFromMemory(BinaryData::detector_script_logo_png,
+                                                         BinaryData::detector_script_logo_pngSize);
+    scriptTypeface = juce::Typeface::createSystemTypefaceFor(BinaryData::DetectorScriptFont_ttf,
+                                                             BinaryData::DetectorScriptFont_ttfSize);
+
+    powerBtn.setButtonText("");
+    powerBtn.setTooltip("Power On / Bypass");
+    powerBtn.onClick = [this]()
+    {
+        if (auto* param = audioProcessor.getAPVTS().getParameter(ParameterIDs::powerEnabled))
+        {
+            const bool next = (param->getValue() < 0.5f);
+            param->setValueNotifyingHost(next ? 1.0f : 0.0f);
+        }
+    };
+    addAndMakeVisible(powerBtn);
+
+    settingsBtn.setButtonText("");
+    settingsBtn.setTooltip("Advanced Settings");
+    settingsBtn.onClick = [this]()
+    {
+        advancedOverlay.setVisible(!advancedOverlay.isVisible());
+        historyOverlay.setVisible(false);
+        infoOverlay.setVisible(false);
+    };
+    addAndMakeVisible(settingsBtn);
+
+    infoBtn.setButtonText("");
+    infoBtn.setTooltip("About DETECTOR");
+    infoBtn.onClick = [this]()
+    {
+        infoOverlay.setVisible(!infoOverlay.isVisible());
+        advancedOverlay.setVisible(false);
+        historyOverlay.setVisible(false);
+    };
+    addAndMakeVisible(infoBtn);
+
+    lockBtn.setButtonText("");
+    lockBtn.setTooltip("Lock Current Root Scale");
+    lockBtn.onClick = [this]()
+    {
+        isRootLocked = !isRootLocked;
+        repaint();
+    };
+    addAndMakeVisible(lockBtn);
+
+    historyBtn.setButtonText("");
+    historyBtn.setTooltip("Key History");
+    historyBtn.onClick = [this]()
+    {
+        historyOverlay.setVisible(!historyOverlay.isVisible());
+        advancedOverlay.setVisible(false);
+        infoOverlay.setVisible(false);
+    };
+    addAndMakeVisible(historyBtn);
+
+    centerKeyTriggerBtn.setButtonText("");
+    centerKeyTriggerBtn.setTooltip("Click to Rescan Key");
+    centerKeyTriggerBtn.onClick = [this]()
+    {
+        if (isPoweredOn)
+            audioProcessor.triggerManualAnalysis();
+    };
+    addAndMakeVisible(centerKeyTriggerBtn);
+
+    bindBtn.setButtonText("");
+    bindBtn.setTooltip("Bind MIDI Keyboard to Scale Chords");
+    bindBtn.onClick = [this]()
+    {
+        if (auto* p = audioProcessor.getAPVTS().getParameter(ParameterIDs::bindToKeyboard))
+            p->setValueNotifyingHost(p->getValue() < 0.5f ? 1.0f : 0.0f);
+    };
+    addAndMakeVisible(bindBtn);
+
+    whiteKeysBtn.setButtonText("");
+    whiteKeysBtn.setTooltip("Scale White Keys: Play only white keys to stay in the detected scale");
+    whiteKeysBtn.onClick = [this]()
+    {
+        if (auto* p = audioProcessor.getAPVTS().getParameter(ParameterIDs::scaleWhiteKeys))
+            p->setValueNotifyingHost(p->getValue() < 0.5f ? 1.0f : 0.0f);
+    };
+    addAndMakeVisible(whiteKeysBtn);
+
+    voiceLeadBtn.setButtonText("");
+    voiceLeadBtn.setTooltip("Voice Leading: Smooth minimal-movement chord inversions for Bind & Drag MIDI");
+    voiceLeadBtn.onClick = [this]()
+    {
+        if (auto* p = audioProcessor.getAPVTS().getParameter(ParameterIDs::voiceLeading))
+            p->setValueNotifyingHost(p->getValue() < 0.5f ? 1.0f : 0.0f);
+    };
+    addAndMakeVisible(voiceLeadBtn);
+
+    timelineBtn.setButtonText("");
+    timelineBtn.setTooltip("Open Full Song Chord Timeline (up to 32 chords)");
+    timelineBtn.onClick = [this]()
+    {
+        timelineOverlay.setVisible(!timelineOverlay.isVisible());
+        if (timelineOverlay.isVisible())
+        {
+            historyOverlay.setVisible(false);
+            advancedOverlay.setVisible(false);
+            fifthsOverlay.setVisible(false);
+            infoOverlay.setVisible(false);
+            timelineOverlay.toFront(true);
+            timelineOverlay.repaint();
+        }
+    };
+    addChildComponent(timelineBtn);
+
+    fifthsBtn.setButtonText("");
+    fifthsBtn.setTooltip("Circle of Fifths: Explore relative & neighbor keys");
+    fifthsBtn.onClick = [this]()
+    {
+        fifthsOverlay.setVisible(!fifthsOverlay.isVisible());
+        if (fifthsOverlay.isVisible())
+        {
+            historyOverlay.setVisible(false);
+            advancedOverlay.setVisible(false);
+            timelineOverlay.setVisible(false);
+            infoOverlay.setVisible(false);
+            fifthsOverlay.toFront(true);
+            fifthsOverlay.repaint();
+        }
+    };
+    addAndMakeVisible(fifthsBtn);
+
+    searchBtn.setButtonText("");
+    searchBtn.setTooltip("Search & Pick Any of 31 World Scales Manually");
+    searchBtn.onClick = [this]()
+    {
+        searchOverlay.setVisible(!searchOverlay.isVisible());
+        if (searchOverlay.isVisible())
+        {
+            historyOverlay.setVisible(false);
+            advancedOverlay.setVisible(false);
+            timelineOverlay.setVisible(false);
+            fifthsOverlay.setVisible(false);
+            infoOverlay.setVisible(false);
+            searchOverlay.toFront(true);
+            searchOverlay.repaint();
+        }
+    };
+    addAndMakeVisible(searchBtn);
+
+    soundBtn.setButtonText("");
+    soundBtn.setTooltip("Cycle Audition Sound: Rhodes / Piano / Pad / Pluck");
+    soundBtn.onClick = [this]()
+    {
+        if (auto* param = audioProcessor.getAPVTS().getParameter(ParameterIDs::auditionSound))
+        {
+            const int cur = static_cast<int>(std::round(param->convertFrom0to1(param->getValue())));
+            const int next = (cur + 1) % 4;
+            param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(next)));
+            repaint();
+        }
+    };
+    addAndMakeVisible(soundBtn);
+
+    variationBtn.setButtonText("");
+    variationBtn.setTooltip("Cycle Scale Chord Variations: Triad / 7th / 9th / 1st Inv / 2nd Inv");
+    variationBtn.onClick = [this]()
+    {
+        chordVariationMode = (chordVariationMode + 1) % 5;
+        repaint();
+    };
+    addAndMakeVisible(variationBtn);
+
+    auto hookPiano = [this](PianoKeyboardComponent& pk)
+    {
+        pk.onNotePressed = [this](int midiNote)
+        {
+            if (isPoweredOn)
+            {
+                audioProcessor.auditionNoteOn(midiNote);
+                audioProcessor.triggerOnScreenNoteDetection(midiNote);
+            }
+        };
+        pk.onNoteReleased = [this](int midiNote)
+        {
+            audioProcessor.auditionNoteOff(midiNote);
+        };
+        addAndMakeVisible(pk);
+    };
+    hookPiano(pianoLeft);
+    hookPiano(pianoRight);
+    addAndMakeVisible(modeSelector);
+
+    scalePrefBox.addItemList(DetectorParameters::getScalePreferenceNames(), 1);
+    scalePrefAttach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        p.getAPVTS(), ParameterIDs::scalePreference, scalePrefBox);
+    addAndMakeVisible(scalePrefBox);
+
+    addAndMakeVisible(majorMinorSelector);
+
+    addChildComponent(historyOverlay);
+    addChildComponent(advancedOverlay);
+    addChildComponent(timelineOverlay);
+    addChildComponent(fifthsOverlay);
+    addChildComponent(searchOverlay);
+    addChildComponent(infoOverlay);
+
+    lastSeenGeneration = audioProcessor.getTelemetry().resultGeneration.load(std::memory_order_relaxed);
+
+    setResizable(true, true);
+    setResizeLimits(760, 420, 1920, 1080);
+    setSize(960, 540);
+
+    startTimerHz(18);
+}
+
+DetectorAudioProcessorEditor::~DetectorAudioProcessorEditor()
+{
+    stopTimer();
+    setLookAndFeel(nullptr);
+}
+
+void DetectorAudioProcessorEditor::timerCallback()
+{
+    modeSelector.updateFromParameter();
+    majorMinorSelector.updateFromParameter();
+    pianoLeft.updateTelemetry();
+    pianoRight.updateTelemetry();
+
+    const bool pwr = (audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::powerEnabled)->load(std::memory_order_relaxed) > 0.5f);
+    const bool bnd = (audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::bindToKeyboard)->load(std::memory_order_relaxed) > 0.5f);
+    const bool wht = (audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::scaleWhiteKeys)->load(std::memory_order_relaxed) > 0.5f);
+    const bool vld = (audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::voiceLeading)->load(std::memory_order_relaxed) > 0.5f);
+    const auto& tel = audioProcessor.getTelemetry();
+    const int root = tel.detectedRootNote.load(std::memory_order_relaxed);
+    const int scale = tel.detectedScaleType.load(std::memory_order_relaxed);
+    const int pRoot = tel.parentRootNote.load(std::memory_order_relaxed);
+    const int pScale = tel.parentScaleType.load(std::memory_order_relaxed);
+    const float conf = tel.confidencePercent.load(std::memory_order_relaxed);
+    const bool active = pwr && tel.isAudioActive.load(std::memory_order_relaxed);
+    const bool capturing = pwr && tel.isManualCapturing.load(std::memory_order_relaxed);
+    const float rmsL = tel.inputRmsDbL.load(std::memory_order_relaxed);
+    const float rmsR = tel.inputRmsDbR.load(std::memory_order_relaxed);
+
+    const float targetLevel  = pwr ? juce::jlimit(0.0f, 1.0f, (std::max(rmsL, rmsR) + 55.0f) / 50.0f) : 0.0f;
+    const float targetLevelL = pwr ? juce::jlimit(0.0f, 1.0f, (rmsL + 55.0f) / 49.0f) : 0.0f;
+    const float targetLevelR = pwr ? juce::jlimit(0.0f, 1.0f, (rmsR + 55.0f) / 49.0f) : 0.0f;
+    smoothedLevel = smoothedLevel * 0.65f + targetLevel * 0.35f;
+    const float nextL = smoothedLevelL * 0.62f + targetLevelL * 0.38f;
+    const float nextR = smoothedLevelR * 0.62f + targetLevelR * 0.38f;
+    const bool railRepaint = (std::abs(nextL - smoothedLevelL) > 0.004f || std::abs(nextR - smoothedLevelR) > 0.004f
+                              || nextL > 0.01f || nextR > 0.01f);
+    smoothedLevelL = (nextL < 0.004f && targetLevelL == 0.0f) ? 0.0f : nextL;
+    smoothedLevelR = (nextR < 0.004f && targetLevelR == 0.0f) ? 0.0f : nextR;
+    if (railRepaint)
+    {
+        railWavePhase += 0.22f;
+        if (railWavePhase > juce::MathConstants<float>::twoPi)
+            railWavePhase -= juce::MathConstants<float>::twoPi;
+    }
+
+    bool fullRepaint = (pwr != isPoweredOn || bnd != isBindOn || wht != isWhiteKeysOn || vld != isVoiceLeadOn ||
+                        root != displayRoot || scale != displayScale ||
+                        pRoot != displayParentRoot || pScale != displayParentScale ||
+                        active != isAudioActive || capturing != isCapturing);
+    bool ringRepaint = fullRepaint;
+
+    isPoweredOn = pwr;
+    isBindOn = bnd;
+    isWhiteKeysOn = wht;
+    isVoiceLeadOn = vld;
+    displayRoot = root;
+    displayScale = scale;
+    if (!isRootLocked || displayParentRoot < 0)
+    {
+        displayParentRoot = pRoot;
+        displayParentScale = pScale;
+    }
+    isAudioActive = active;
+    isCapturing = capturing;
+
+    const float targetHandle = !isPoweredOn ? 0.0f : ((isAudioActive || isCapturing) ? 1.0f : 0.22f);
+    if (std::abs(targetHandle - handleExtend) > 0.004f)
+    {
+        handleExtend = handleExtend * 0.80f + targetHandle * 0.20f;
+        ringRepaint = true;
+    }
+
+    if (isAudioActive || isCapturing)
+    {
+        scanPhase += 0.018f;
+        if (scanPhase > 1.0f)
+            scanPhase -= 1.0f;
+        scanAngle += 0.028f;
+        if (scanAngle > juce::MathConstants<float>::twoPi)
+            scanAngle -= juce::MathConstants<float>::twoPi;
+
+        dotClockAccum += 1.0f / 18.0f;
+        if (dotClockAccum >= 0.85f) // Slow clock-seconds step (~0.85s per dot)
+        {
+            dotClockAccum -= 0.85f;
+            dotStep = (dotStep + 1) % 6;
+        }
+        ringRepaint = true;
+    }
+
+    const uint32_t gen = tel.resultGeneration.load(std::memory_order_acquire);
+    if (gen != lastSeenGeneration)
+    {
+        lastSeenGeneration = gen;
+        historyOverlay.addEntryIfChanged(root, scale, conf);
+        fullRepaint = true;
+    }
+
+    const uint32_t cGen = tel.chordGeneration.load(std::memory_order_acquire);
+    if (cGen != lastSeenChordGen)
+    {
+        lastSeenChordGen = cGen;
+        if (timelineOverlay.isVisible())
+            timelineOverlay.repaint();
+        fullRepaint = true;
+    }
+
+    if (fullRepaint)
+        repaint();
+    else
+    {
+        if (ringRepaint && !ringRepaintBounds.isEmpty())
+            repaint(ringRepaintBounds);
+        if (railRepaint)
+        {
+            if (!leftRailBounds.isEmpty())  repaint(leftRailBounds);
+            if (!rightRailBounds.isEmpty()) repaint(rightRailBounds);
+        }
+    }
+}
+
+void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
+{
+    const int iw = std::max(1, getWidth());
+    const int ih = std::max(1, getHeight());
+    staticBackdrop = juce::Image(juce::Image::RGB, iw, ih, true);
+    juce::Graphics g(staticBackdrop);
+
+    const float w = static_cast<float>(iw);
+    const float h = static_cast<float>(ih);
+    const float cx = w * 0.5f;
+    const float s = juce::jlimit(0.85f, 1.45f, w / 880.0f);
+
+    // 1. Deep Studio-Lit Pure Charcoal Black Stage (neutral R=G=B, zero blue tint)
+    juce::ColourGradient bgGrad(juce::Colour(0xff121212), cx, h * 0.30f,
+                                juce::Colour(0xff050505), cx, h, true);
+    g.setGradientFill(bgGrad);
+    g.fillAll();
+
+    // Machined 3D Left & Right Rack Hardware Rails (neutral charcoal metallic)
+    const float railW = 18.0f * s;
+    auto drawRackRail = [&](float rx, bool isLeft)
+    {
+        juce::ColourGradient railGrad(juce::Colour(isLeft ? 0xff0a0a0a : 0xff121212), rx, 0.0f,
+                                      juce::Colour(isLeft ? 0xff121212 : 0xff0a0a0a), rx + railW, 0.0f, false);
+        railGrad.addColour(0.30, juce::Colour(0xff242424));
+        railGrad.addColour(0.65, juce::Colour(0xff171717));
+        g.setGradientFill(railGrad);
+        g.fillRect(rx, 0.0f, railW, h);
+
+        const float handleW = 4.5f * s;
+        const float handleX = rx + (railW - handleW) * 0.5f;
+        const float handleY = 42.0f * s;
+        const float handleH = h - 84.0f * s;
+        g.setColour(juce::Colour(0xb0000000));
+        g.fillRoundedRectangle(handleX + (isLeft ? 1.5f : -1.5f), handleY + 2.0f, handleW, handleH, handleW * 0.5f);
+
+        juce::ColourGradient hGrad(juce::Colour(0xff363636), handleX, handleY,
+                                   juce::Colour(0xff121212), handleX + handleW, handleY, false);
+        g.setGradientFill(hGrad);
+        g.fillRoundedRectangle(handleX, handleY, handleW, handleH, handleW * 0.5f);
+        g.setColour(juce::Colour(0x30ffffff));
+        g.drawRoundedRectangle(handleX, handleY, handleW, handleH, handleW * 0.5f, 0.8f);
+
+        for (float sy : { 18.0f * s, h - 18.0f * s })
+        {
+            const float scx = rx + railW * 0.5f;
+            g.setColour(juce::Colour(0xff050505));
+            g.fillEllipse(scx - 3.4f, sy - 3.4f, 6.8f, 6.8f);
+            g.setColour(juce::Colour(0xff2c2c2c));
+            g.fillEllipse(scx - 2.4f, sy - 2.4f, 4.8f, 4.8f);
+        }
+
+        const float edgeX = isLeft ? (rx + railW) : rx;
+        g.setColour(juce::Colour(0xc8000000));
+        g.fillRect(isLeft ? edgeX : (edgeX - 2.5f), 0.0f, 2.5f, h);
+        g.setColour(juce::Colour(0x50eeeeee));
+        g.drawVerticalLine(static_cast<int>(edgeX), 0.0f, h);
+    };
+    drawRackRail(0.0f, true);
+    drawRackRail(w - railW, false);
+
+    // 2. Sculpted 3D Top Header Plate + Bottom Control Deck + Branding (cached in staticBackdrop)
+    {
+        const float hdrY = 48.0f * s;
+        const float hdrCurve = 6.0f * s;
+        juce::Path hdrSeam;
+        hdrSeam.startNewSubPath(railW + 1.0f, hdrY - hdrCurve * 0.4f);
+        hdrSeam.cubicTo(cx * 0.45f, hdrY - hdrCurve * 0.2f,
+                        cx - 130.0f * s, hdrY + hdrCurve,
+                        cx, hdrY + hdrCurve);
+        hdrSeam.cubicTo(cx + 130.0f * s, hdrY + hdrCurve,
+                        w - cx * 0.45f, hdrY - hdrCurve * 0.2f,
+                        w - railW - 1.0f, hdrY - hdrCurve * 0.4f);
+
+        juce::Path hdrPlate(hdrSeam);
+        hdrPlate.lineTo(w - railW - 1.0f, 0.0f);
+        hdrPlate.lineTo(railW + 1.0f, 0.0f);
+        hdrPlate.closeSubPath();
+
+        // Deep 3D drop shadow cast onto upper stage
+        g.setColour(juce::Colour(0xd0000000));
+        g.strokePath(hdrSeam, juce::PathStrokeType(10.0f));
+
+        juce::ColourGradient hdrGrad(juce::Colour(0xff1e1e1e), cx, 0.0f,
+                                     juce::Colour(0xff121212), cx, hdrY + hdrCurve, false);
+        g.setGradientFill(hdrGrad);
+        g.fillPath(hdrPlate);
+
+        g.setColour(juce::Colour(0xff040404));
+        g.strokePath(hdrSeam, juce::PathStrokeType(2.8f));
+        g.setColour(juce::Colour(0x64eeeeee));
+        g.strokePath(hdrSeam, juce::PathStrokeType(1.3f));
+    }
+
+    {
+        const float deckY = static_cast<float>(scaleChordsStripBounds.getY()) - 12.0f;
+        const float wingDip = 11.0f * s;
+        juce::Path deckPath;
+        deckPath.startNewSubPath(railW + 1.0f, deckY + wingDip);
+        deckPath.cubicTo(cx * 0.45f, deckY + wingDip * 0.25f,
+                         cx - 120.0f * s, deckY - wingDip * 0.85f,
+                         cx, deckY - wingDip * 0.95f);
+        deckPath.cubicTo(cx + 120.0f * s, deckY - wingDip * 0.85f,
+                         w - cx * 0.45f, deckY + wingDip * 0.25f,
+                         w - railW - 1.0f, deckY + wingDip);
+        deckPath.lineTo(w - railW - 1.0f, h);
+        deckPath.lineTo(railW + 1.0f, h);
+        deckPath.closeSubPath();
+
+        juce::Path seam;
+        seam.startNewSubPath(railW + 1.0f, deckY + wingDip);
+        seam.cubicTo(cx * 0.45f, deckY + wingDip * 0.25f,
+                     cx - 120.0f * s, deckY - wingDip * 0.85f,
+                     cx, deckY - wingDip * 0.95f);
+        seam.cubicTo(cx + 120.0f * s, deckY - wingDip * 0.85f,
+                     w - cx * 0.45f, deckY + wingDip * 0.25f,
+                     w - railW - 1.0f, deckY + wingDip);
+
+        g.setColour(juce::Colour(0xd8000000));
+        g.strokePath(seam, juce::PathStrokeType(12.0f));
+
+        juce::ColourGradient deckGrad(juce::Colour(0xff1c1c1c), cx, deckY - wingDip,
+                                      juce::Colour(0xff080808), cx, h, false);
+        deckGrad.addColour(0.22, juce::Colour(0xff121212));
+        g.setGradientFill(deckGrad);
+        g.fillPath(deckPath);
+
+        g.setColour(juce::Colour(0xff040404));
+        g.strokePath(seam, juce::PathStrokeType(2.8f));
+        g.setColour(juce::Colour(0x6eeeeeee));
+        g.strokePath(seam, juce::PathStrokeType(1.4f));
+    }
+
+    g.setOpacity(1.0f);
+    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+
+    const int hdrPad = static_cast<int>(railW + 12.0f * s);
+    const int mascotH = static_cast<int>(28.0f * s);
+    const int mascotW = static_cast<int>(32.0f * s);
+    if (mascotImage.isValid())
+        g.drawImageWithin(mascotImage, hdrPad, static_cast<int>(11.0f * s), mascotW, mascotH, juce::RectanglePlacement::centred);
+
+    if (producerToyLogo.isValid())
+        g.drawImageWithin(producerToyLogo, hdrPad + mascotW + 6, static_cast<int>(10.0f * s),
+                          static_cast<int>(108.0f * s), static_cast<int>(30.0f * s),
+                          juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+
+    if (detectorScriptLogo.isValid())
+    {
+        const int sW = static_cast<int>(164.0f * s);
+        const int sH = static_cast<int>(40.0f * s);
+        const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(26.0f * s);
+        const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(14.0f * s);
+        const int logoY = (arcBotY + deckTopY - sH) / 2;
+        g.setOpacity(0.78f);
+        g.drawImageWithin(detectorScriptLogo,
+                          static_cast<int>(cx) - sW / 2, logoY, sW, sH,
+                          juce::RectanglePlacement::centred);
+        g.setOpacity(1.0f);
+    }
+}
+
+void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat();
+    const float w = bounds.getWidth();
+    const float s = juce::jlimit(0.85f, 1.45f, w / 880.0f);
+
+    if (!staticBackdrop.isValid() || staticBackdrop.getWidth() != getWidth() || staticBackdrop.getHeight() != getHeight())
+        rebuildStaticBackdrop();
+    g.drawImageAt(staticBackdrop, 0, 0);
+
+    // Center Key Ring (flanked by Left & Right 1-Octave Split Pianos)
+    drawCenterKeyRing(g, bounds);
+
+    // Liquid-Rising Soft RGB Level Visualizers inside Left & Right Rack Rail Bars
+    {
+        const float railW = 18.0f * s;
+        const float handleW = 4.5f * s;
+        const float handleY = 42.0f * s;
+        const float handleH = bounds.getHeight() - 84.0f * s;
+
+        auto drawLiquidRailMeter = [&](float rx, float level, float phaseOff)
+        {
+            if (level <= 0.005f || handleH <= 4.0f)
+                return;
+
+            const float hx = rx + (railW - handleW) * 0.5f;
+            const auto barRect = juce::Rectangle<float>(hx, handleY, handleW, handleH);
+
+            juce::Graphics::ScopedSaveState state(g);
+            juce::Path clip;
+            clip.addRoundedRectangle(barRect, handleW * 0.5f);
+            g.reduceClipRegion(clip);
+
+            const float fillH = handleH * juce::jlimit(0.0f, 1.0f, level);
+            const float topY  = barRect.getBottom() - fillH;
+
+            // Liquid rising wave meniscus path at top edge
+            juce::Path liquid;
+            const float waveAmp = (1.2f + 1.8f * level) * s;
+            liquid.startNewSubPath(hx, barRect.getBottom());
+            liquid.lineTo(hx, topY + std::sin(railWavePhase + phaseOff) * waveAmp);
+            liquid.quadraticTo(hx + handleW * 0.5f,
+                               topY - std::sin(railWavePhase + phaseOff + 1.5f) * waveAmp,
+                               hx + handleW,
+                               topY + std::cos(railWavePhase + phaseOff) * waveAmp);
+            liquid.lineTo(hx + handleW, barRect.getBottom());
+            liquid.closeSubPath();
+
+            // Pop-bright full-spectrum RGB gradient rising from bottom to top
+            juce::ColourGradient rgbGrad(juce::Colour(0xff2ef2ff), hx, barRect.getBottom(),
+                                         juce::Colour(0xffff54a8), hx, barRect.getY(), false);
+            rgbGrad.addColour(0.25, juce::Colour(0xff38f5b2));
+            rgbGrad.addColour(0.50, juce::Colour(0xffffcf40));
+            rgbGrad.addColour(0.75, juce::Colour(0xffb85cff));
+            g.setGradientFill(rgbGrad);
+            g.fillPath(liquid);
+
+            // Bright liquid meniscus crest at the top of the rising water column
+            g.setColour(juce::Colour(0xc8ffffff));
+            g.fillEllipse(hx - 0.5f, topY - 1.5f, handleW + 1.0f, 3.0f);
+        };
+
+        drawLiquidRailMeter(0.0f, smoothedLevelL, 0.0f);
+        drawLiquidRailMeter(w - railW, smoothedLevelR, 1.8f);
+    }
+
+    // Top-Right Header Controls: Sound Pill + 5ths Pill + DRAG MIDI Pill + Lock + Info (i)
+    {
+        const int cCount = std::min(6, audioProcessor.getTelemetry().chordCount.load(std::memory_order_relaxed));
+        const bool hasChords = (cCount > 0);
+        const int dmW = static_cast<int>(92.0f * s);
+        const int dmH = static_cast<int>(22.0f * s);
+        const int dmX = lockBtn.getX() - dmW - 10;
+        const int dmY = lockBtn.getY() + (lockBtn.getHeight() - dmH) / 2;
+        dragMidiBounds = juce::Rectangle<int>(dmX, dmY, dmW, dmH);
+        const auto df = dragMidiBounds.toFloat();
+
+        const int fW = static_cast<int>(48.0f * s);
+        const int fX = dmX - fW - 8;
+        fifthsBtn.setBounds(fX, dmY, fW, dmH);
+        fifthsBtn.setAlpha(0.0f);
+        {
+            const auto ff = fifthsBtn.getBounds().toFloat();
+            const bool fOpen = fifthsOverlay.isVisible();
+            g.setColour(fOpen ? juce::Colour(0x2872d5e8) : juce::Colour(0xff0d0d0d));
+            g.fillRoundedRectangle(ff, 5.0f);
+            g.setColour(fOpen ? juce::Colour(0xff72d5e8) : juce::Colour(0x28eeeeee));
+            g.drawRoundedRectangle(ff, 5.0f, 1.0f);
+            g.setColour(fOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.drawText("5ths", fifthsBtn.getBounds(), juce::Justification::centred, false);
+        }
+
+        const int sndIdx = static_cast<int>(std::round(audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::auditionSound)->load(std::memory_order_relaxed)));
+        const juce::String sndName = DetectorParameters::getAuditionSoundNames()[juce::jlimit(0, 3, sndIdx)];
+        const int sBtnW = static_cast<int>(64.0f * s);
+        const int sBtnX = fX - sBtnW - 8;
+        soundBtn.setBounds(sBtnX, dmY, sBtnW, dmH);
+        soundBtn.setAlpha(0.0f);
+        {
+            const auto sf = soundBtn.getBounds().toFloat();
+            g.setColour(juce::Colour(0xff0d0d0d));
+            g.fillRoundedRectangle(sf, 5.0f);
+            g.setColour(juce::Colour(0x28eeeeee));
+            g.drawRoundedRectangle(sf, 5.0f, 1.0f);
+            g.setColour(juce::Colour(0xffb4b8c4));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.drawText(sndName, soundBtn.getBounds(), juce::Justification::centred, false);
+        }
+
+        const int srW = static_cast<int>(56.0f * s);
+        const int srX = sBtnX - srW - 8;
+        searchBtn.setBounds(srX, dmY, srW, dmH);
+        searchBtn.setAlpha(0.0f);
+        {
+            const auto srf = searchBtn.getBounds().toFloat();
+            const bool srOpen = searchOverlay.isVisible();
+            g.setColour(srOpen ? juce::Colour(0x282ef2ff) : juce::Colour(0xff0d0d0d));
+            g.fillRoundedRectangle(srf, 5.0f);
+            g.setColour(srOpen ? juce::Colour(0xff2ef2ff) : juce::Colour(0x28eeeeee));
+            g.drawRoundedRectangle(srf, 5.0f, 1.0f);
+            g.setColour(srOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.drawText("Search", searchBtn.getBounds(), juce::Justification::centred, false);
+        }
+
+        g.setColour(hasChords ? juce::Colour(0x1ee2b578) : juce::Colour(0xff0d0d0d));
+        g.fillRoundedRectangle(df, 5.0f);
+        g.setColour(hasChords ? juce::Colour(0x70e2b578) : juce::Colour(0x28eeeeee));
+        g.drawRoundedRectangle(df, 5.0f, 1.0f);
+
+        const juce::Colour dmCol = hasChords ? juce::Colour(0xffe2b578) : juce::Colour(0xff8e94a6);
+        g.setColour(dmCol);
+        for (int row = 0; row < 2; ++row)
+            for (int col = 0; col < 2; ++col)
+                g.fillEllipse(df.getX() + 9.0f + col * 3.5f, df.getCentreY() - 3.2f + row * 3.8f, 2.2f, 2.2f);
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        g.drawText("DRAG MIDI", dragMidiBounds.withTrimmedLeft(14), juce::Justification::centred, false);
+    }
+    {
+        const auto lb = lockBtn.getBounds().toFloat();
+        const float lcx = lb.getCentreX(), lcy = lb.getCentreY();
+        const juce::Colour lCol = isRootLocked ? juce::Colour(0xff72d5e8)
+                                               : (lockBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+        g.setColour(lCol);
+        juce::Path shackle;
+        shackle.addCentredArc(lcx, lcy - 2.0f, 3.2f, 3.4f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+        if (!isRootLocked)
+            shackle.applyTransform(juce::AffineTransform::translation(0.0f, -1.2f));
+        g.strokePath(shackle, juce::PathStrokeType(1.3f));
+        g.fillRoundedRectangle(lcx - 4.2f, lcy - 1.5f, 8.4f, 6.8f, 1.5f);
+    }
+    {
+        const auto ib = infoBtn.getBounds().toFloat();
+        const float ix = ib.getCentreX(), iy = ib.getCentreY();
+        g.setColour(infoBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+        g.drawEllipse(ix - 7.5f, iy - 7.5f, 15.0f, 15.0f, 1.3f);
+        g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+        g.drawText("i", ib, juce::Justification::centred, false);
+    }
+
+    // 4. Scale Chords Palette + Detected Chords + Ranked Scales Strip & Scale/Notes Info Bar
+    drawScaleChordsStrip(g);
+    drawChordsAndRankedStrip(g);
+    drawScaleAndNotesBar(g, bounds);
+
+    // Theme-matched BIND, WHITE KEYS & VOICE LEAD pill buttons
+    auto drawBottomPill = [&](const juce::Rectangle<float>& rb, const juce::String& label, bool active, juce::Colour accent)
+    {
+        g.setColour(active ? accent.withAlpha(0.16f) : juce::Colour(0xff0c0c0c));
+        g.fillRoundedRectangle(rb, rb.getHeight() * 0.5f);
+        g.setColour(active ? accent : juce::Colour(0xff282828));
+        g.drawRoundedRectangle(rb.reduced(0.5f), rb.getHeight() * 0.5f, 1.0f);
+        g.setColour(active ? juce::Colour(0xffffffff) : juce::Colour(0xff8e8e8e));
+        g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle(active ? "Bold" : "Regular")));
+        g.drawText(label, rb, juce::Justification::centred, false);
+    };
+    drawBottomPill(bindBtn.getBounds().toFloat(), "Bind", isBindOn, juce::Colour(0xff72d5e8));
+    drawBottomPill(whiteKeysBtn.getBounds().toFloat(), "White Keys", isWhiteKeysOn, juce::Colour(0xffb185db));
+    drawBottomPill(voiceLeadBtn.getBounds().toFloat(), "Voice Lead", isVoiceLeadOn, juce::Colour(0xffd97ea8));
+
+    // 5. Bottom-Left History & Bottom-Right Settings Recessed Matte-Black Sockets
+    {
+        const auto hb = historyBtn.getBounds().toFloat();
+        const float hcx = hb.getCentreX(), hcy = hb.getCentreY();
+        g.setColour(juce::Colour(0xff040507));
+        g.fillEllipse(hb.expanded(2.0f));
+        g.setColour(juce::Colour(0xff1e222e));
+        g.drawEllipse(hb.expanded(2.0f), 1.4f);
+
+        g.setColour(juce::Colour(0xff0a0b10));
+        g.fillEllipse(hb);
+        g.setColour(historyBtn.isMouseOver() ? juce::Colour(0xff72d5e8) : juce::Colour(0xff2c3142));
+        g.drawEllipse(hb.reduced(0.8f), 1.1f);
+        g.setColour(historyBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xffb4b8c4));
+        g.drawEllipse(hcx - 5.0f, hcy - 5.0f, 10.0f, 10.0f, 1.2f);
+        g.drawLine(hcx, hcy, hcx, hcy - 3.0f, 1.2f);
+        g.drawLine(hcx, hcy, hcx + 2.4f, hcy + 1.2f, 1.2f);
+
+        g.setColour(juce::Colour(0xff8e93a4));
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        g.drawText("HISTORY", static_cast<int>(hb.getRight() + 9.0f), static_cast<int>(hb.getY()),
+                   60, static_cast<int>(hb.getHeight()), juce::Justification::centredLeft, false);
+    }
+    {
+        const auto sb = settingsBtn.getBounds().toFloat();
+        const float sx = sb.getCentreX(), sy = sb.getCentreY();
+        g.setColour(juce::Colour(0xff040507));
+        g.fillEllipse(sb.expanded(2.0f));
+        g.setColour(juce::Colour(0xff1e222e));
+        g.drawEllipse(sb.expanded(2.0f), 1.4f);
+
+        g.setColour(juce::Colour(0xff0a0b10));
+        g.fillEllipse(sb);
+        g.setColour(settingsBtn.isMouseOver() ? juce::Colour(0xffd97ea8) : juce::Colour(0xff2c3142));
+        g.drawEllipse(sb.reduced(0.8f), 1.1f);
+
+        g.setColour(settingsBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xffb4b8c4));
+        for (int i = 0; i < 8; ++i)
+        {
+            const float a = static_cast<float>(i) * juce::MathConstants<float>::twoPi / 8.0f;
+            g.drawLine(sx + std::cos(a) * 3.6f, sy + std::sin(a) * 3.6f,
+                       sx + std::cos(a) * 5.6f, sy + std::sin(a) * 5.6f, 1.4f);
+        }
+        g.drawEllipse(sx - 3.6f, sy - 3.6f, 7.2f, 7.2f, 1.2f);
+
+        g.setColour(juce::Colour(0xff6f7380));
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        g.drawText("v1.0.0", static_cast<int>(sb.getX() - 52.0f), static_cast<int>(sb.getY()),
+                   44, static_cast<int>(sb.getHeight()), juce::Justification::centredRight, false);
+    }
+    {
+        const auto pb = powerBtn.getBounds().toFloat();
+        const float px = pb.getCentreX(), py = pb.getCentreY();
+        const juce::Colour pCol = isPoweredOn ? juce::Colour(0xff72d5e8) : juce::Colour(0xff5a5e6c);
+
+        g.setColour(juce::Colour(0xff040507));
+        g.fillEllipse(pb.expanded(2.0f));
+        g.setColour(juce::Colour(0xff1e222e));
+        g.drawEllipse(pb.expanded(2.0f), 1.4f);
+
+        if (isPoweredOn)
+        {
+            g.setColour(juce::Colour(0x1c72d5e8));
+            g.fillEllipse(pb.expanded(1.0f));
+        }
+        g.setColour(juce::Colour(0xff0a0b10));
+        g.fillEllipse(pb);
+        g.setColour(powerBtn.isMouseOver() ? juce::Colour(0xffffffff) : (isPoweredOn ? pCol : juce::Colour(0xff2c3142)));
+        g.drawEllipse(pb.reduced(0.8f), 1.1f);
+
+        g.setColour(powerBtn.isMouseOver() ? juce::Colour(0xffffffff) : pCol);
+        juce::Path pArc;
+        pArc.addCentredArc(px, py, 5.0f, 5.0f, 0.0f, 0.55f, juce::MathConstants<float>::twoPi - 0.55f, true);
+        g.strokePath(pArc, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawLine(px, py - 6.2f, px, py - 1.5f, 1.5f);
+    }
+
+    // 6. Drag-and-Drop Overlay
+    if (isFileDragHover)
+    {
+        g.setColour(juce::Colour(0x77000000));
+        g.fillAll();
+        g.setColour(juce::Colour(0xff72d5e8));
+        g.drawRoundedRectangle(bounds.reduced(8.0f), 10.0f, 2.0f);
+        g.setColour(juce::Colour(0xffffffff));
+        g.setFont(juce::Font(juce::FontOptions(17.0f).withStyle("Bold")));
+        g.drawText("Drop Audio File (WAV / MP3 / AIFF) to Analyze", bounds, juce::Justification::centred, false);
+    }
+}
+
+void DetectorAudioProcessorEditor::drawViceCityWings(juce::Graphics& g, const juce::Rectangle<float>& area)
+{
+    const float w = area.getWidth();
+    const float s = juce::jlimit(0.85f, 1.45f, w / 880.0f);
+    const float railEdge = 18.0f * s + 10.0f;
+    const auto kb = centerKeyTriggerBtn.getBounds().toFloat();
+    const float cx = kb.getCentreX();
+    const float midY = kb.getCentreY();
+    const float outerR = kb.getWidth() * 0.5f + 14.0f * s;
+
+    // Gentle aerodynamic lift when audio is active
+    const float lift = (isPoweredOn && isAudioActive)
+                           ? std::sin(scanPhase * juce::MathConstants<float>::twoPi) * (4.0f * s + smoothedLevel * 4.0f * s)
+                           : 0.0f;
+
+    for (int side = -1; side <= 1; side += 2)
+    {
+        const float dir = static_cast<float>(side);
+        const float attachX = cx + dir * (outerR - 4.0f * s);
+        const float tipX    = (side < 0) ? railEdge : (w - railEdge);
+        const float wingW   = std::abs(tipX - attachX);
+
+        // Draw 3 overlapping, sculpted 3D wing feather-plates (bottom -> middle -> top)
+        for (int tier = 2; tier >= 0; --tier)
+        {
+            const float tScale  = 1.0f - static_cast<float>(tier) * 0.14f;
+            const float yDrop   = static_cast<float>(tier) * 14.0f * s;
+            const float tipCurX = attachX + dir * (wingW * tScale);
+            const float topY0   = midY - outerR * (0.42f - static_cast<float>(tier) * 0.12f);
+            const float tipY    = midY - outerR * (1.00f - static_cast<float>(tier) * 0.36f) + yDrop - lift * (1.3f - static_cast<float>(tier) * 0.25f);
+            const float botY0   = midY + outerR * (0.36f - static_cast<float>(tier) * 0.04f) + yDrop * 0.45f;
+            const float botTipY = tipY + (36.0f - static_cast<float>(tier) * 6.0f) * s;
+
+            juce::Path plate;
+            plate.startNewSubPath(attachX, topY0);
+            plate.cubicTo(attachX + dir * wingW * 0.35f * tScale, topY0 - 8.0f * s - lift * 0.5f,
+                          attachX + dir * wingW * 0.72f * tScale, tipY + 12.0f * s,
+                          tipCurX, tipY);
+            plate.lineTo(tipCurX - dir * 10.0f * s, botTipY);
+            plate.cubicTo(attachX + dir * wingW * 0.65f * tScale, botTipY + 10.0f * s,
+                          attachX + dir * wingW * 0.30f * tScale, botY0 + 4.0f * s,
+                          attachX, botY0);
+            plate.closeSubPath();
+
+            // 3D Ambient Drop Shadow under each feather-plate
+            g.setColour(juce::Colour(0xb0000000));
+            g.fillPath(plate, juce::AffineTransform::translation(0.0f, 4.5f * s));
+
+            // Rich Full-Rainbow Soft-Aurora Wing Body (all colors visible!)
+            const juce::Colour cIn  = softAuroraAt((side < 0 ? 0.02f : 0.50f) + static_cast<float>(tier) * 0.14f + (isAudioActive ? scanPhase * 0.25f : 0.0f));
+            const juce::Colour cMid = softAuroraAt((side < 0 ? 0.22f : 0.70f) + static_cast<float>(tier) * 0.14f + (isAudioActive ? scanPhase * 0.25f : 0.0f));
+            const juce::Colour cOut = softAuroraAt((side < 0 ? 0.42f : 0.90f) + static_cast<float>(tier) * 0.14f + (isAudioActive ? scanPhase * 0.25f : 0.0f));
+
+            const float bodyAlpha = isPoweredOn ? (isAudioActive ? (0.34f - tier * 0.05f) : (0.20f - tier * 0.03f)) : 0.06f;
+            juce::ColourGradient pGrad(cIn.interpolatedWith(juce::Colour(0xff151515), 0.55f).withAlpha(0.95f), attachX, midY,
+                                       cOut.interpolatedWith(juce::Colour(0xff0c0c0c), 0.45f).withAlpha(0.95f), tipCurX, tipY, false);
+            pGrad.addColour(0.5, cMid.interpolatedWith(juce::Colour(0xff191919), 0.48f).withAlpha(0.95f));
+            g.setGradientFill(pGrad);
+            g.fillPath(plate);
+
+            // Vibrant Soft-Aurora Rainbow Rim Glow
+            juce::ColourGradient rimG(cIn.withAlpha(isPoweredOn ? (bodyAlpha + 0.45f) : 0.10f), attachX, midY,
+                                      cOut.withAlpha(isPoweredOn ? (bodyAlpha + 0.50f) : 0.10f), tipCurX, tipY, false);
+            rimG.addColour(0.5, cMid.withAlpha(isPoweredOn ? (bodyAlpha + 0.48f) : 0.10f));
+            g.setGradientFill(rimG);
+            g.strokePath(plate, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // Curved 3D Attachment Collar Bracket hugging the outer circle
+        const float colA0 = (side < 0) ? (juce::MathConstants<float>::pi - 0.52f) : -0.52f;
+        const float colA1 = (side < 0) ? (juce::MathConstants<float>::pi + 0.52f) :  0.52f;
+        juce::Path collar;
+        collar.addCentredArc(cx, midY, outerR + 3.0f * s, outerR + 3.0f * s, 0.0f, colA0, colA1, true);
+        g.setColour(juce::Colour(0xc0000000));
+        g.strokePath(collar, juce::PathStrokeType(5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(juce::Colour(0xcceef2fa));
+        g.strokePath(collar, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+}
+
+void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const juce::Rectangle<float>& area)
+{
+    const float s = juce::jlimit(0.85f, 1.45f, area.getWidth() / 880.0f);
+    const auto kb = centerKeyTriggerBtn.getBounds().toFloat();
+    const float cx = kb.getCentreX();
+    const float cy = kb.getCentreY();
+    const float r = kb.getWidth() * 0.5f;
+    const bool hover = centerKeyTriggerBtn.isMouseOver();
+
+    const juce::Colour keyAccent = scaleAccentColour(displayRoot, displayScale);
+
+    // 1. Deep 3D Shadow + Outer Colorful Soft-Aurora Glow Halo
+    const float outerR = r + 14.0f * s;
+    g.setColour(juce::Colour(0xb8000000));
+    g.fillEllipse(cx - outerR - 3.0f, cy - outerR + 4.0f, (outerR + 3.0f) * 2.0f, (outerR + 3.0f) * 2.0f);
+
+    if (isPoweredOn)
+    {
+        g.setColour(keyAccent.withAlpha(hover ? 0.24f : (isAudioActive ? 0.20f : 0.11f)));
+        g.fillEllipse(cx - outerR - 10.0f * s, cy - outerR - 10.0f * s,
+                      (outerR + 10.0f * s) * 2.0f, (outerR + 10.0f * s) * 2.0f);
+    }
+
+    // 3D Machined Charcoal Housing between Outer & Inner Rings
+    juce::ColourGradient housingGrad(juce::Colour(0xff232323), cx - outerR, cy - outerR,
+                                     juce::Colour(0xff0b0b0b), cx + outerR, cy + outerR, false);
+    g.setGradientFill(housingGrad);
+    g.fillEllipse(cx - outerR, cy - outerR, outerR * 2.0f, outerR * 2.0f);
+
+    // 2. Symmetrical Top & Bottom Arc Dots (6 dots top, 6 dots bottom, slow 1-sec clock step in opposite directions!)
+    {
+        constexpr int kDots = 6;
+        const float dotOrbitR = outerR + 11.0f * s;
+        const int activeIdx = dotStep % kDots;
+
+        for (int i = 0; i < kDots; ++i)
+        {
+            const float frac = static_cast<float>(i) / static_cast<float>(kDots - 1) - 0.5f; // -0.5 .. +0.5
+            const float spanRad = 1.56f; // symmetrical top & bottom arcs clear of wings
+
+            // Top arc dot (left -> right: 0..5)
+            const float aTop = -juce::MathConstants<float>::halfPi + frac * spanRad;
+            const float tx = cx + std::cos(aTop) * dotOrbitR;
+            const float ty = cy + std::sin(aTop) * dotOrbitR;
+            const bool topLit = isPoweredOn && (isAudioActive || isCapturing) && (i == activeIdx);
+
+            // Bottom arc dot (right -> left: 5..0, opposite direction!)
+            const float aBot = juce::MathConstants<float>::halfPi - frac * spanRad;
+            const float bx = cx + std::cos(aBot) * dotOrbitR;
+            const float by = cy + std::sin(aBot) * dotOrbitR;
+            const bool botLit = isPoweredOn && (isAudioActive || isCapturing) && (i == (kDots - 1 - activeIdx));
+
+            const juce::Colour dotColTop = softAuroraAt(static_cast<float>(i) / static_cast<float>(kDots));
+            const juce::Colour dotColBot = softAuroraAt(1.0f - static_cast<float>(i) / static_cast<float>(kDots));
+
+            auto drawArcDot = [&](float dx, float dy, bool lit, const juce::Colour& col)
+            {
+                if (lit)
+                {
+                    g.setColour(col.withAlpha(0.38f));
+                    g.fillEllipse(dx - 5.2f * s, dy - 5.2f * s, 10.4f * s, 10.4f * s);
+                    g.setColour(col);
+                    g.fillEllipse(dx - 2.6f * s, dy - 2.6f * s, 5.2f * s, 5.2f * s);
+                }
+                else
+                {
+                    g.setColour(juce::Colour(isPoweredOn ? 0x55eef2fa : 0x20eef2fa));
+                    g.fillEllipse(dx - 1.8f * s, dy - 1.8f * s, 3.6f * s, 3.6f * s);
+                }
+            };
+
+            drawArcDot(tx, ty, topLit, dotColTop);
+            drawArcDot(bx, by, botLit, dotColBot);
+        }
+    }
+
+    // 2. Outer Counter-Rotating Colorful Glowing Ring (-scanAngle)
+    {
+        const float oArcR = outerR - 2.5f * s;
+        const auto oBounds = juce::Rectangle<float>(cx - oArcR, cy - oArcR, oArcR * 2.0f, oArcR * 2.0f);
+        const float oppA = -scanAngle;
+
+        const juce::Colour oColA = softAuroraAt(scanPhase + 0.15f);
+        const juce::Colour oColB = softAuroraAt(scanPhase + 0.65f);
+        juce::ColourGradient oGrad(oColA, cx + std::cos(oppA) * oArcR, cy + std::sin(oppA) * oArcR,
+                                   oColB, cx - std::cos(oppA) * oArcR, cy - std::sin(oppA) * oArcR, false);
+
+        if (isPoweredOn)
+        {
+            g.setGradientFill(oGrad);
+            g.setOpacity(isAudioActive ? 0.28f : 0.14f);
+            g.drawEllipse(oBounds, 8.0f);
+        }
+
+        g.setGradientFill(oGrad);
+        g.setOpacity(isPoweredOn ? (isAudioActive || hover ? 0.90f : 0.62f) : 0.18f);
+        g.drawEllipse(oBounds, 2.4f);
+        g.setOpacity(1.0f);
+    }
+
+    // 3. Inner Clockwise-Rotating Colorful Glowing Ring (+scanAngle)
+    {
+        const float iArcR = r - 2.5f;
+        const auto iBounds = juce::Rectangle<float>(cx - iArcR, cy - iArcR, iArcR * 2.0f, iArcR * 2.0f);
+
+        const juce::Colour iColA = (displayRoot >= 0 && isPoweredOn) ? keyAccent : softAuroraAt(scanPhase);
+        const juce::Colour iColB = (displayRoot >= 0 && isPoweredOn)
+                                     ? keyAccent.interpolatedWith(softAuroraAt(scanPhase + 0.45f), 0.55f)
+                                     : softAuroraAt(scanPhase + 0.45f);
+        juce::ColourGradient iGrad(iColA, cx + std::cos(scanAngle) * iArcR, cy + std::sin(scanAngle) * iArcR,
+                                   iColB, cx - std::cos(scanAngle) * iArcR, cy - std::sin(scanAngle) * iArcR, false);
+
+        if (isPoweredOn)
+        {
+            g.setGradientFill(iGrad);
+            g.setOpacity(isAudioActive ? 0.34f : 0.18f);
+            g.drawEllipse(iBounds, 9.0f);
+        }
+
+        g.setGradientFill(iGrad);
+        g.setOpacity(isPoweredOn ? (isAudioActive || isCapturing || hover ? 0.98f : 0.80f) : 0.22f);
+        g.drawEllipse(iBounds, 3.2f);
+        g.setOpacity(1.0f);
+    }
+
+    // 4. Inner Convex 3D Obsidian Glass Lens (clean neutral charcoal, zero blue tint)
+    const float innerR = r - 7.5f;
+    juce::ColourGradient glassGrad(juce::Colour(0xff151515), cx - innerR * 0.45f, cy - innerR * 0.55f,
+                                   juce::Colour(0xff060606), cx + innerR * 0.55f, cy + innerR * 0.65f, false);
+    g.setGradientFill(glassGrad);
+    g.fillEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f);
+
+    {
+        juce::Path glassSheen;
+        glassSheen.addCentredArc(cx, cy, innerR - 3.0f, innerR - 3.0f, 0.0f, -2.5f, -0.45f, true);
+        g.setColour(juce::Colour(0x22ffffff));
+        g.strokePath(glassSheen, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    juce::String rootText  = "--";
+    juce::String scaleText = isPoweredOn ? (isAudioActive ? "LISTENING" : "READY") : "BYPASSED";
+    if (displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
+    {
+        rootText  = DetectorParameters::getNoteNames()[displayRoot];
+        scaleText = scaleTypeToString(displayScale).toUpperCase();
+    }
+
+    const float rootFontSz = innerR * 0.72f;
+    g.setColour(juce::Colour(isPoweredOn ? 0xfff5f7fc : 0xff5a5e6c));
+    if (scriptTypeface != nullptr)
+        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(rootFontSz)).boldened());
+    else
+        g.setFont(juce::Font(juce::FontOptions(rootFontSz).withStyle("Bold")));
+
+    g.drawText(rootText, static_cast<int>(cx - innerR), static_cast<int>(cy - innerR * 0.64f),
+               static_cast<int>(innerR * 2.0f), static_cast<int>(innerR * 0.74f),
+               juce::Justification::centred, false);
+
+    g.setColour(displayRoot >= 0 && isPoweredOn ? keyAccent : juce::Colour(0xff8a90a2));
+    if (scriptTypeface != nullptr)
+        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(innerR * 0.22f)).boldened());
+    else
+        g.setFont(juce::Font(juce::FontOptions(innerR * 0.21f).withStyle("Bold")));
+
+    g.drawText(scaleText, static_cast<int>(cx - innerR + 8.0f), static_cast<int>(cy + innerR * 0.08f),
+               static_cast<int>(innerR * 2.0f - 16.0f), static_cast<int>(innerR * 0.30f),
+               juce::Justification::centred, true);
+
+    if (displayRoot >= 0 && isPoweredOn)
+    {
+        const juce::String rootScaleStr = (displayParentRoot >= 0 && displayParentRoot < 12)
+                                            ? ("ROOT: " + DetectorParameters::getNoteNames()[displayParentRoot]
+                                               + " " + scaleTypeToString(displayParentScale).toUpperCase())
+                                            : "ROOT: LISTENING...";
+        g.setColour(juce::Colour(0xffa4a4a4));
+        g.setFont(juce::Font(juce::FontOptions(std::max(9.0f, innerR * 0.16f)).withStyle("Bold")));
+        g.drawText(rootScaleStr, static_cast<int>(cx - innerR + 10.0f), static_cast<int>(cy + innerR * 0.40f),
+                   static_cast<int>(innerR * 2.0f - 20.0f), static_cast<int>(innerR * 0.24f),
+                   juce::Justification::centred, true);
+    }
+}
+
+void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const juce::Rectangle<float>& /*area*/)
+{
+    if (scaleBarBounds.isEmpty())
+        return;
+
+    const auto b = scaleBarBounds.toFloat();
+    g.setColour(juce::Colour(0xff0b0b0b));
+    g.fillRoundedRectangle(b, 7.0f);
+    g.setColour(juce::Colour(0x3ceeeeee));
+    g.drawRoundedRectangle(b, 7.0f, 1.0f);
+
+    if (displayRoot < 0 || displayRoot >= 12)
+    {
+        g.setColour(juce::Colour(0xff787e90));
+        g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+        g.drawText("PLAY AUDIO OR DROP A FILE TO VIEW ACTIVE SCALE & NOTES", b, juce::Justification::centred, false);
+        return;
+    }
+
+    const auto& noteNames = DetectorParameters::getNoteNames();
+    const juce::String scaleName = noteNames[displayRoot] + " " + scaleTypeToString(displayScale);
+    const juce::Colour keyAccent = scaleAccentColour(displayRoot, displayScale);
+
+    const auto mask = buildScaleNoteMask(displayRoot, displayScale);
+    juce::String notesStr;
+    for (int offset = 0; offset < 12; ++offset)
+    {
+        const int pc = (displayRoot + offset) % 12;
+        if (mask[static_cast<size_t>(pc)])
+        {
+            if (notesStr.isNotEmpty())
+                notesStr += "   •   ";
+            notesStr += noteNames[pc];
+        }
+    }
+
+    juce::String scaleLabel = "SCALE:  " + scaleName.toUpperCase();
+    if (displayParentRoot >= 0 && displayParentRoot < 12)
+        scaleLabel += "   |   ROOT: " + noteNames[displayParentRoot] + " " + scaleTypeToString(displayParentScale).toUpperCase();
+    else
+        scaleLabel += "   |   ROOT: LISTENING...";
+
+    const float cents = audioProcessor.getTelemetry().tuningOffsetCents.load(std::memory_order_relaxed);
+    if (std::abs(cents) >= 4.0f)
+    {
+        const int cInt = static_cast<int>(std::round(cents));
+        const int hzEst = static_cast<int>(std::round(440.0 * std::pow(2.0, static_cast<double>(cents) / 1200.0)));
+        scaleLabel += "   •   " + juce::String(cInt > 0 ? "+" : "") + juce::String(cInt) + "c (" + juce::String(hzEst) + "Hz)";
+    }
+
+    g.setColour(keyAccent);
+    if (scriptTypeface != nullptr)
+        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(13.0f)).boldened());
+    else
+        g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+    g.drawText(scaleLabel,
+               static_cast<int>(b.getX() + 14.0f), static_cast<int>(b.getY()),
+               360, static_cast<int>(b.getHeight()), juce::Justification::centredLeft, true);
+
+    g.setColour(juce::Colour(0xffe2e6f0));
+    if (scriptTypeface != nullptr)
+        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(12.5f)).boldened());
+    else
+        g.setFont(juce::Font(juce::FontOptions(11.5f).withStyle("Bold")));
+    g.drawText("NOTES:   " + notesStr,
+               static_cast<int>(b.getX() + 380.0f), static_cast<int>(b.getY()),
+               static_cast<int>(b.getWidth() - 394.0f), static_cast<int>(b.getHeight()),
+               juce::Justification::centredRight, true);
+}
+
+void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
+{
+    for (auto& r : scaleChordSlotRects) r = {};
+    currentDiatonicCount = 0;
+
+    if (scaleChordsStripBounds.isEmpty())
+        return;
+
+    const auto& noteNames = DetectorParameters::getNoteNames();
+    const int bX = scaleChordsStripBounds.getX();
+    const int bY = scaleChordsStripBounds.getY();
+    const int bH = scaleChordsStripBounds.getHeight();
+    const int bW = scaleChordsStripBounds.getWidth();
+
+    int curX = bX;
+    g.setColour(juce::Colour(0xff787e90));
+    g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    g.drawText("SCALE CHORDS", curX, bY, 82, bH, juce::Justification::centredLeft, false);
+    curX += 84;
+
+    static constexpr const char* kVarNames[5] = { "Triad", "7th", "9th", "1st Inv", "2nd Inv" };
+    const int varW = 66;
+    const auto varRect = juce::Rectangle<int>(bX + bW - varW, bY + 2, varW, bH - 4);
+    variationBtn.setBounds(varRect);
+    variationBtn.setAlpha(0.0f);
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0x24e2b578) : juce::Colour(0xff0d0d0d));
+    g.fillRoundedRectangle(varRect.toFloat(), 5.0f);
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0x88e2b578) : juce::Colour(0x2aeeeeee));
+    g.drawRoundedRectangle(varRect.toFloat(), 5.0f, 1.0f);
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+    g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    g.drawText(kVarNames[juce::jlimit(0, 4, chordVariationMode)], varRect, juce::Justification::centred, false);
+
+    if (displayRoot < 0 || displayRoot >= 12)
+    {
+        g.setColour(juce::Colour(0xff525666));
+        g.setFont(juce::Font(juce::FontOptions(10.0f)));
+        g.drawText("Detect a key to unlock its 7 compatible scale chords (click to hear, drag to DAW)",
+                   curX, bY, bW - 84 - varW - 8, bH, juce::Justification::centredLeft, false);
+        return;
+    }
+
+    const auto chords = buildDiatonicScaleChords(displayRoot, displayScale, chordVariationMode);
+    currentDiatonicCount = static_cast<int>(std::min<size_t>(7, chords.size()));
+    const int availW = (bX + bW - varW - 8) - curX;
+    const int pillW = std::min(88, std::max(52, (availW - 6 * 5) / std::max(1, currentDiatonicCount)));
+
+    for (int i = 0; i < currentDiatonicCount; ++i)
+    {
+        currentDiatonicChords[static_cast<size_t>(i)] = chords[static_cast<size_t>(i)];
+        const auto& ch = chords[static_cast<size_t>(i)];
+        const juce::String name = formatChordName(ch.rootNote, ch.quality, ch.bassNote, noteNames);
+        const auto rect = juce::Rectangle<int>(curX, bY, pillW, bH);
+        scaleChordSlotRects[static_cast<size_t>(i)] = rect;
+
+        g.setColour(i == 0 ? juce::Colour(0x1ee2b578) : juce::Colour(0xff0d0d0d));
+        g.fillRoundedRectangle(rect.toFloat(), 5.0f);
+        g.setColour(i == 0 ? juce::Colour(0x78e2b578) : juce::Colour(0x2ceeeeee));
+        g.drawRoundedRectangle(rect.toFloat(), 5.0f, 1.0f);
+
+        g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffcfd4e2));
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        g.drawText(name, rect.getX() + 2, rect.getY() + 1, rect.getWidth() - 4, 13, juce::Justification::centred, true);
+
+        g.setColour(i == 0 ? juce::Colour(0xffe2b578) : juce::Colour(0xff787e90));
+        g.setFont(juce::Font(juce::FontOptions(8.5f)));
+        g.drawText(ch.roman, rect.getX() + 2, rect.getY() + 13, rect.getWidth() - 4, 10, juce::Justification::centred, false);
+
+        curX += pillW + 5;
+    }
+}
+
+void DetectorAudioProcessorEditor::drawChordsAndRankedStrip(juce::Graphics& g)
+{
+    for (auto& r : chordSlotRects) r = {};
+    for (auto& r : rankedScaleRects) r = {};
+
+    if (chordsStripBounds.isEmpty())
+        return;
+
+    const auto& tel = audioProcessor.getTelemetry();
+    const auto& noteNames = DetectorParameters::getNoteNames();
+    const int bX = chordsStripBounds.getX();
+    const int bY = chordsStripBounds.getY();
+    const int bH = chordsStripBounds.getHeight();
+    const int bW = chordsStripBounds.getWidth();
+
+    // Left Half: Sequential Detected Chords (with Roman numerals & slash bass) + Full Timeline pill
+    int curX = bX;
+    g.setColour(juce::Colour(0xff787e90));
+    g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    g.drawText("CHORDS", curX, bY, 50, bH, juce::Justification::centredLeft, false);
+    curX += 52;
+
+    int rnScaleRoot = displayParentRoot >= 0 ? displayParentRoot : displayRoot;
+    const int totalChords = std::min(DetectorTelemetry::kMaxChordSlots, tel.chordCount.load(std::memory_order_relaxed));
+    const int cCount = std::min(6, totalChords);
+    for (int i = 0; i < cCount; ++i)
+    {
+        const int rNote = tel.chordHistory[static_cast<size_t>(i)].rootNote.load(std::memory_order_relaxed);
+        const int q     = tel.chordHistory[static_cast<size_t>(i)].quality.load(std::memory_order_relaxed);
+        const int bNote = tel.chordHistory[static_cast<size_t>(i)].bassNote.load(std::memory_order_relaxed);
+        if (rNote < 0 || rNote >= 12) continue;
+
+        const juce::String name = formatChordName(rNote, q, bNote, noteNames);
+        const juce::String rn   = toRomanNumeral(rNote, q, rnScaleRoot);
+        const int pillW = std::max(44, static_cast<int>(name.length()) * 7 + 14);
+        if (curX + pillW + 58 > bX + bW / 2)
+            break;
+
+        const auto rect = juce::Rectangle<int>(curX, bY, pillW, bH);
+        const auto rf = rect.toFloat();
+        chordSlotRects[static_cast<size_t>(i)] = rect;
+
+        const bool isSel = selectedChords[static_cast<size_t>(i)];
+        g.setColour(isSel ? juce::Colour(0x30e2b578) : (i == 0 ? juce::Colour(0x2472d5e8) : juce::Colour(0xff0d0d0d)));
+        g.fillRoundedRectangle(rf, 5.0f);
+        g.setColour(isSel ? juce::Colour(0xffe2b578) : (i == 0 ? juce::Colour(0x8872d5e8) : juce::Colour(0x30eeeeee)));
+        g.drawRoundedRectangle(rf, 5.0f, isSel ? 1.4f : 1.0f);
+
+        if (rn.isNotEmpty())
+        {
+            g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c5d4));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.drawText(name, rect.getX(), rect.getY() + 1, rect.getWidth(), 13, juce::Justification::centred, false);
+
+            g.setColour(i == 0 ? juce::Colour(0xff72d5e8) : juce::Colour(0xff787e90));
+            g.setFont(juce::Font(juce::FontOptions(8.5f)));
+            g.drawText(rn, rect.getX(), rect.getY() + 13, rect.getWidth(), 10, juce::Justification::centred, false);
+        }
+        else
+        {
+            g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c5d4));
+            g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+            g.drawText(name, rect, juce::Justification::centred, false);
+        }
+
+        curX += pillW + 4;
+    }
+
+    if (totalChords > 0)
+    {
+        const juce::String tlLabel = "ALL (" + juce::String(totalChords) + ")";
+        const int tlW = 54;
+        const auto tlRect = juce::Rectangle<int>(curX + 2, bY + 2, tlW, bH - 4);
+        timelineBtn.setBounds(tlRect);
+        timelineBtn.setAlpha(0.0f);
+        timelineBtn.setVisible(true);
+
+        const bool tlOpen = timelineOverlay.isVisible();
+        g.setColour(tlOpen ? juce::Colour(0x28d97ea8) : juce::Colour(0xff101010));
+        g.fillRoundedRectangle(tlRect.toFloat(), 5.0f);
+        g.setColour(tlOpen ? juce::Colour(0xffd97ea8) : juce::Colour(0x38ffffff));
+        g.drawRoundedRectangle(tlRect.toFloat(), 5.0f, 1.0f);
+        g.setColour(tlOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+        g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+        g.drawText(tlLabel, tlRect, juce::Justification::centred, false);
+    }
+    else
+    {
+        timelineBtn.setVisible(false);
+    }
+
+    // Right Half: Top 3 Ranked Compatible Scales with Note-Match (e.g. "C Min 7/7")
+    int rightX = bX + bW;
+    for (int i = 2; i >= 0; --i)
+    {
+        const int rNote = tel.topScales[static_cast<size_t>(i)].rootNote.load(std::memory_order_relaxed);
+        const int sType = tel.topScales[static_cast<size_t>(i)].scaleType.load(std::memory_order_relaxed);
+        const int mCnt  = tel.topScales[static_cast<size_t>(i)].matchedNotes.load(std::memory_order_relaxed);
+        const int tCnt  = tel.topScales[static_cast<size_t>(i)].totalNotes.load(std::memory_order_relaxed);
+        if (rNote < 0 || rNote >= 12) continue;
+
+        juce::String label = noteNames[rNote] + " " + scaleTypeToString(sType);
+        if (tCnt > 0)
+            label += " (" + juce::String(mCnt) + "/" + juce::String(tCnt) + ")";
+
+        const int pillW = std::min(152, static_cast<int>(label.length()) * 6 + 18);
+        rightX -= pillW;
+        if (rightX < bX + bW / 2 + 12)
+            break;
+
+        const auto rect = juce::Rectangle<int>(rightX, bY + 2, pillW, bH - 4);
+        const auto rf = rect.toFloat();
+        rankedScaleRects[static_cast<size_t>(i)] = rect;
+        const bool isActive = (rNote == displayRoot && sType == displayScale);
+
+        g.setColour(isActive ? juce::Colour(0x24d97ea8) : juce::Colour(0xff0d0d0d));
+        g.fillRoundedRectangle(rf, 5.0f);
+        g.setColour(isActive ? juce::Colour(0x90d97ea8) : juce::Colour(0x2aeeeeee));
+        g.drawRoundedRectangle(rf, 5.0f, 1.0f);
+        g.setColour(isActive ? juce::Colour(0xffffffff) : juce::Colour(0xffb4bac8));
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle(isActive ? "Bold" : "Regular")));
+        g.drawText(label, rect.reduced(4, 0), juce::Justification::centred, true);
+
+        rightX -= 5;
+    }
+}
+
+void DetectorAudioProcessorEditor::mouseDown(const juce::MouseEvent& e)
+{
+    midiDragStarted = false;
+    dragDiatonicIdx = -1;
+    const auto pos = e.getPosition();
+
+    // Scale Chords Palette: left-click to audition (Shift+click adds to progression, right-click opens menu)
+    for (int i = 0; i < currentDiatonicCount; ++i)
+    {
+        if (!scaleChordSlotRects[static_cast<size_t>(i)].isEmpty()
+            && scaleChordSlotRects[static_cast<size_t>(i)].contains(pos))
+        {
+            const auto& ch = currentDiatonicChords[static_cast<size_t>(i)];
+            if (e.mods.isShiftDown())
+            {
+                audioProcessor.getKeyEngine().pushCustomChord(ch.rootNote, ch.quality, ch.bassNote);
+                audioProcessor.auditionChord(ch.rootNote, ch.quality, ch.bassNote);
+                return;
+            }
+            if (e.mods.isPopupMenu())
+            {
+                juce::PopupMenu m;
+                m.addItem("Add to Progression (DRAG MIDI)", [this, ch]()
+                {
+                    audioProcessor.getKeyEngine().pushCustomChord(ch.rootNote, ch.quality, ch.bassNote);
+                });
+                m.addItem("Audition Chord", [this, ch]()
+                {
+                    audioProcessor.auditionChord(ch.rootNote, ch.quality, ch.bassNote);
+                });
+                m.addSeparator();
+                m.addItem("Cycle Variation (Triad / 7th / 9th / Inv)", [this]()
+                {
+                    chordVariationMode = (chordVariationMode + 1) % 5;
+                    repaint();
+                });
+                m.showMenuAsync(juce::PopupMenu::Options());
+                return;
+            }
+            dragDiatonicIdx = i;
+            audioProcessor.auditionChord(ch.rootNote, ch.quality, ch.bassNote);
+            return;
+        }
+    }
+
+    // Audition / Select / Delete detected chord slot
+    const auto& tel = audioProcessor.getTelemetry();
+    for (size_t i = 0; i < chordSlotRects.size(); ++i)
+    {
+        if (!chordSlotRects[i].isEmpty() && chordSlotRects[i].contains(pos))
+        {
+            if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+            {
+                selectedChords[i] = !selectedChords[i];
+                repaint();
+                return;
+            }
+            if (e.mods.isPopupMenu())
+            {
+                const int rNote = tel.chordHistory[i].rootNote.load(std::memory_order_relaxed);
+                const int q     = tel.chordHistory[i].quality.load(std::memory_order_relaxed);
+                const int bNote = tel.chordHistory[i].bassNote.load(std::memory_order_relaxed);
+                const int curDur = static_cast<int>(std::round(audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::chordDuration)->load(std::memory_order_relaxed)));
+
+                juce::PopupMenu m;
+                m.addItem("Audition Chord", [this, rNote, q, bNote]() { audioProcessor.auditionChord(rNote, q, bNote); });
+                m.addItem("Delete Chord", [this, i]()
+                {
+                    selectedChords[i] = false;
+                    audioProcessor.getKeyEngine().deleteChordAt(static_cast<int>(i));
+                });
+                m.addItem("Clear All Chords", [this]()
+                {
+                    selectedChords.fill(false);
+                    audioProcessor.getKeyEngine().clearChordHistory();
+                });
+                m.addSeparator();
+                juce::PopupMenu durMenu;
+                const auto& durNames = DetectorParameters::getChordDurationNames();
+                for (int d = 0; d < durNames.size(); ++d)
+                {
+                    durMenu.addItem(durNames[d], true, curDur == d, [this, d]()
+                    {
+                        if (auto* p = audioProcessor.getAPVTS().getParameter(ParameterIDs::chordDuration))
+                            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(d)));
+                    });
+                }
+                m.addSubMenu("Export Chord Duration", durMenu);
+                m.showMenuAsync(juce::PopupMenu::Options());
+                return;
+            }
+            const int rNote = tel.chordHistory[i].rootNote.load(std::memory_order_relaxed);
+            const int q     = tel.chordHistory[i].quality.load(std::memory_order_relaxed);
+            const int bNote = tel.chordHistory[i].bassNote.load(std::memory_order_relaxed);
+            if (rNote >= 0)
+                audioProcessor.auditionChord(rNote, q, bNote);
+            return;
+        }
+    }
+
+    // Switch to clicked ranked compatible scale
+    for (size_t i = 0; i < rankedScaleRects.size(); ++i)
+    {
+        if (!rankedScaleRects[i].isEmpty() && rankedScaleRects[i].contains(pos))
+        {
+            const int rNote = tel.topScales[i].rootNote.load(std::memory_order_relaxed);
+            const int sType = tel.topScales[i].scaleType.load(std::memory_order_relaxed);
+            if (rNote >= 0)
+                audioProcessor.applySelectedScale(rNote, sType);
+            return;
+        }
+    }
+}
+
+void DetectorAudioProcessorEditor::mouseMove(const juce::MouseEvent& e)
+{
+    const auto pos = e.getPosition();
+    uint16_t mask = 0;
+
+    auto setMaskFromChord = [&](int rootNote, int quality, int bassNote)
+    {
+        if (rootNote < 0 || rootNote >= 12) return;
+        std::array<int, 5> iv {};
+        const int cnt = getChordIntervals(quality, iv);
+        for (int k = 0; k < cnt; ++k)
+            mask |= static_cast<uint16_t>(1u << ((rootNote + iv[static_cast<size_t>(k)]) % 12));
+        if (bassNote >= 0 && bassNote < 12)
+            mask |= static_cast<uint16_t>(1u << bassNote);
+    };
+
+    for (int i = 0; i < currentDiatonicCount; ++i)
+    {
+        if (!scaleChordSlotRects[static_cast<size_t>(i)].isEmpty()
+            && scaleChordSlotRects[static_cast<size_t>(i)].contains(pos))
+        {
+            const auto& ch = currentDiatonicChords[static_cast<size_t>(i)];
+            setMaskFromChord(ch.rootNote, ch.quality, ch.bassNote);
+            break;
+        }
+    }
+
+    if (mask == 0)
+    {
+        const auto& tel = audioProcessor.getTelemetry();
+        for (size_t i = 0; i < chordSlotRects.size(); ++i)
+        {
+            if (!chordSlotRects[i].isEmpty() && chordSlotRects[i].contains(pos))
+            {
+                setMaskFromChord(tel.chordHistory[i].rootNote.load(std::memory_order_relaxed),
+                                 tel.chordHistory[i].quality.load(std::memory_order_relaxed),
+                                 tel.chordHistory[i].bassNote.load(std::memory_order_relaxed));
+                break;
+            }
+        }
+    }
+
+    pianoLeft.setHoverChordMask(mask);
+    pianoRight.setHoverChordMask(mask);
+}
+
+void DetectorAudioProcessorEditor::mouseExit(const juce::MouseEvent&)
+{
+    pianoLeft.setHoverChordMask(0);
+    pianoRight.setHoverChordMask(0);
+}
+
+void DetectorAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e)
+{
+    if (!midiDragStarted && e.getDistanceFromDragStart() > 4)
+    {
+        if (dragDiatonicIdx >= 0 && dragDiatonicIdx < currentDiatonicCount)
+        {
+            midiDragStarted = true;
+            const auto& ch = currentDiatonicChords[static_cast<size_t>(dragDiatonicIdx)];
+            const auto midiFile = exportSingleChordToTempMidiFile(ch.rootNote, ch.quality, ch.bassNote);
+            if (midiFile.existsAsFile())
+                juce::DragAndDropContainer::performExternalDragDropOfFiles({ midiFile.getFullPathName() }, false, this);
+            return;
+        }
+
+        if (!dragMidiBounds.isEmpty() && dragMidiBounds.contains(e.getMouseDownPosition()))
+        {
+            midiDragStarted = true;
+            const auto midiFile = exportChordsToTempMidiFile();
+            if (midiFile.existsAsFile())
+                juce::DragAndDropContainer::performExternalDragDropOfFiles({ midiFile.getFullPathName() }, false, this);
+        }
+    }
+}
+
+juce::File DetectorAudioProcessorEditor::exportSingleChordToTempMidiFile(int rootNote, int quality, int bassNote) const
+{
+    if (rootNote < 0 || rootNote >= 12)
+        return {};
+
+    juce::MidiMessageSequence seq;
+    const double tpq = 960.0;
+    std::array<int, 5> iv {};
+    const int count = getChordIntervals(quality, iv);
+    const int base = 60 + rootNote;
+    if (bassNote >= 0 && bassNote < 12 && bassNote != rootNote)
+    {
+        seq.addEvent(juce::MidiMessage::noteOn(1, 48 + bassNote, static_cast<juce::uint8>(100)), 0.0);
+        seq.addEvent(juce::MidiMessage::noteOff(1, 48 + bassNote), tpq * 4.0 - 10.0);
+    }
+    for (int k = 0; k < count; ++k)
+    {
+        int n = base + iv[static_cast<size_t>(k)];
+        if (iv[static_cast<size_t>(k)] == 2 && count >= 5)
+            n += 12;
+        seq.addEvent(juce::MidiMessage::noteOn(1, n, static_cast<juce::uint8>(100)), 0.0);
+        seq.addEvent(juce::MidiMessage::noteOff(1, n), tpq * 4.0 - 10.0);
+    }
+    seq.updateMatchedPairs();
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote(static_cast<int>(tpq));
+    mf.addTrack(seq);
+    const auto outFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                             .getChildFile("ProducerToy_DETECTOR_ScaleChord.mid");
+    outFile.deleteFile();
+    juce::FileOutputStream fos(outFile);
+    if (fos.openedOk())
+        mf.writeTo(fos);
+    return outFile;
+}
+
+juce::File DetectorAudioProcessorEditor::exportChordsToTempMidiFile() const
+{
+    const auto& tel = audioProcessor.getTelemetry();
+    const int cCount = std::min(DetectorTelemetry::kMaxChordSlots, tel.chordCount.load(std::memory_order_relaxed));
+    if (cCount <= 0)
+        return {};
+
+    juce::MidiMessageSequence seq;
+    const double tpq = 960.0;
+    double tick = 0.0;
+    float centroid = 64.0f;
+
+    const int durIdx = static_cast<int>(std::round(audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::chordDuration)->load(std::memory_order_relaxed)));
+    const double beatsPerChord = (durIdx == 0) ? 1.0 : ((durIdx == 2) ? 4.0 : 2.0);
+    const double chordTicks = tpq * beatsPerChord;
+
+    bool anySelected = false;
+    for (int i = 0; i < cCount; ++i)
+        if (selectedChords[static_cast<size_t>(i)]) { anySelected = true; break; }
+
+    // Export in chronological order (oldest -> newest)
+    for (int i = cCount - 1; i >= 0; --i)
+    {
+        if (anySelected && !selectedChords[static_cast<size_t>(i)])
+            continue;
+        const int rNote = tel.chordHistory[static_cast<size_t>(i)].rootNote.load(std::memory_order_relaxed);
+        const int q     = tel.chordHistory[static_cast<size_t>(i)].quality.load(std::memory_order_relaxed);
+        const int bNote = tel.chordHistory[static_cast<size_t>(i)].bassNote.load(std::memory_order_relaxed);
+        if (rNote < 0 || rNote >= 12) continue;
+
+        std::array<int, 5> iv {};
+        const int count = getChordIntervals(q, iv);
+        const int base = 60 + rNote;
+        std::vector<int> notes;
+        notes.reserve(6);
+
+        if (bNote >= 0 && bNote < 12 && bNote != rNote)
+            notes.push_back(48 + bNote);
+
+        float sum = 0.0f;
+        for (int k = 0; k < count; ++k)
+        {
+            int n = base + iv[static_cast<size_t>(k)];
+            if (iv[static_cast<size_t>(k)] == 2 && count >= 5)
+                n += 12;
+
+            if (isVoiceLeadOn)
+            {
+                int bestN = n;
+                float bestDist = std::abs(static_cast<float>(n) - centroid);
+                for (int shift : { -12, 12 })
+                {
+                    const int cand = n + shift;
+                    if (cand >= 48 && cand <= 84)
+                    {
+                        const float d = std::abs(static_cast<float>(cand) - centroid);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bestN = cand;
+                        }
+                    }
+                }
+                n = bestN;
+            }
+            sum += static_cast<float>(n);
+            notes.push_back(n);
+        }
+        if (isVoiceLeadOn && count > 0)
+            centroid = 0.5f * centroid + 0.5f * (sum / static_cast<float>(count));
+
+        for (int n : notes)
+        {
+            seq.addEvent(juce::MidiMessage::noteOn(1, n, static_cast<juce::uint8>(100)), tick);
+            seq.addEvent(juce::MidiMessage::noteOff(1, n), tick + chordTicks - 10.0);
+        }
+        tick += chordTicks;
+    }
+
+    seq.updateMatchedPairs();
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote(static_cast<int>(tpq));
+    mf.addTrack(seq);
+
+    const auto outFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                             .getChildFile("ProducerToy_DETECTOR_Chords.mid");
+    outFile.deleteFile();
+    juce::FileOutputStream fos(outFile);
+    if (fos.openedOk())
+        mf.writeTo(fos);
+    return outFile;
+}
+
+void DetectorAudioProcessorEditor::resized()
+{
+    const int w = getWidth();
+    const int h = getHeight();
+    const float s = juce::jlimit(0.85f, 1.45f, static_cast<float>(w) / 880.0f);
+
+    const int sidePad = static_cast<int>(14.0f * s) + 12;
+
+    // Top-right Lock & Info (i) (DRAG MIDI sits right to the left of Lock)
+    infoBtn.setBounds(w - sidePad - 24, 13, 24, 24);
+    infoBtn.setAlpha(0.0f);
+    lockBtn.setBounds(w - sidePad - 54, 13, 24, 24);
+    lockBtn.setAlpha(0.0f);
+
+    // Bottom strip (History on left, Settings + v1.0.0 on right)
+    const int botY = h - 38;
+    historyBtn.setBounds(sidePad, botY - 2, 28, 28);
+    historyBtn.setAlpha(0.0f);
+    settingsBtn.setBounds(w - sidePad - 28, botY - 2, 28, 28);
+    settingsBtn.setAlpha(0.0f);
+
+    const float bs = juce::jlimit(0.82f, 1.05f, static_cast<float>(w) / 960.0f);
+    const int modeW  = static_cast<int>(106.0f * bs);
+    const int prefW  = static_cast<int>(140.0f * bs);
+    const int mmW    = static_cast<int>(144.0f * bs);
+    const int bindW  = static_cast<int>(46.0f * bs);
+    const int whiteW = static_cast<int>(68.0f * bs);
+    const int voiceW = static_cast<int>(68.0f * bs);
+    const int gap    = static_cast<int>(6.0f * bs);
+    const int totalCenterW = modeW + prefW + mmW + bindW + whiteW + voiceW + gap * 5;
+    int cx = w / 2 - totalCenterW / 2;
+
+    modeSelector.setBounds(cx, botY, modeW, 24);        cx += modeW + gap;
+    scalePrefBox.setBounds(cx, botY, prefW, 24);        cx += prefW + gap;
+    majorMinorSelector.setBounds(cx, botY, mmW, 24);    cx += mmW + gap;
+    bindBtn.setBounds(cx, botY, bindW, 24);             bindBtn.setAlpha(0.0f);      cx += bindW + gap;
+    whiteKeysBtn.setBounds(cx, botY, whiteW, 24);       whiteKeysBtn.setAlpha(0.0f); cx += whiteW + gap;
+    voiceLeadBtn.setBounds(cx, botY, voiceW, 24);       voiceLeadBtn.setAlpha(0.0f);
+
+    // Compact Bottom Deck: Scale/Notes Bar + Chords/Ranked Strip + Scale Chords Palette
+    scaleBarBounds       = juce::Rectangle<int>(sidePad, botY - 34, w - sidePad * 2, 24);
+    chordsStripBounds    = juce::Rectangle<int>(sidePad, botY - 64, w - sidePad * 2, 24);
+    scaleChordsStripBounds = juce::Rectangle<int>(sidePad, botY - 94, w - sidePad * 2, 24);
+
+    // Upper Stage: Center Key Ring + Symmetrical Left & Right 1-Octave Split Pianos
+    const int hdrBot   = static_cast<int>(54.0f * s);
+    const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(14.0f * s);
+    const int stageH   = std::max(160, deckTopY - hdrBot);
+    const int dialSize = juce::jlimit(116, 168, static_cast<int>(126.0f * s));
+    const int ringCY   = hdrBot + static_cast<int>(stageH * 0.42f);
+
+    centerKeyTriggerBtn.setBounds(w / 2 - dialSize / 2, ringCY - dialSize / 2, dialSize, dialSize);
+    centerKeyTriggerBtn.setAlpha(0.0f);
+    ringRepaintBounds = centerKeyTriggerBtn.getBounds().expanded(static_cast<int>(44.0f * s));
+    const int railStripW = static_cast<int>(std::ceil(18.0f * s)) + 2;
+    leftRailBounds  = juce::Rectangle<int>(0, 0, railStripW, h);
+    rightRailBounds = juce::Rectangle<int>(w - railStripW, 0, railStripW, h);
+    staticBackdrop = {};
+
+    const int ringGap = static_cast<int>(30.0f * s);
+    const int pianoH  = juce::jlimit(96, 148, static_cast<int>(dialSize * 0.96f));
+    const int pianoY  = ringCY - pianoH / 2;
+    const int leftPianoW  = std::max(140, (centerKeyTriggerBtn.getX() - ringGap) - sidePad);
+    const int rightPianoX = centerKeyTriggerBtn.getRight() + ringGap;
+    const int rightPianoW = std::max(140, (w - sidePad) - rightPianoX);
+    const int symW = std::min(leftPianoW, rightPianoW);
+
+    pianoLeft.setBounds(centerKeyTriggerBtn.getX() - ringGap - symW, pianoY, symW, pianoH);
+    pianoRight.setBounds(rightPianoX, pianoY, symW, pianoH);
+
+    // Power button placed next to the centered Detector script logo
+    const int sW = static_cast<int>(164.0f * s);
+    const int sH = static_cast<int>(40.0f * s);
+    const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(26.0f * s);
+    const int logoY = (arcBotY + deckTopY - sH) / 2;
+    powerBtn.setBounds(w / 2 + sW / 2 + static_cast<int>(16.0f * s), logoY + sH / 2 - 14, 28, 28);
+    powerBtn.setAlpha(0.0f);
+
+    // Popovers
+    const int ovW = 400;
+    const int ovH = 340;
+    advancedOverlay.setBounds(w / 2 - ovW / 2, h / 2 - ovH / 2, ovW, ovH);
+    historyOverlay.setBounds(14, botY - 204, 252, 192);
+    timelineOverlay.setBounds(w / 2 - 330, scaleChordsStripBounds.getY() - 236, 660, 228);
+    fifthsOverlay.setBounds(w / 2 - 150, h / 2 - 145, 300, 290);
+    searchOverlay.setBounds(w / 2 - 260, h / 2 - 165, 520, 330);
+    infoOverlay.setBounds(w / 2 - 245, h / 2 - 125, 490, 250);
+}
+
+bool DetectorAudioProcessorEditor::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    for (const auto& f : files)
+    {
+        const auto ext = juce::File(f).getFileExtension().toLowerCase();
+        if (ext == ".wav" || ext == ".mp3" || ext == ".aiff" || ext == ".aif" || ext == ".flac" || ext == ".ogg"
+            || ext == ".mid" || ext == ".midi")
+            return true;
+    }
+    return false;
+}
+
+void DetectorAudioProcessorEditor::fileDragEnter(const juce::StringArray&, int, int)
+{
+    isFileDragHover = true;
+    repaint();
+}
+
+void DetectorAudioProcessorEditor::fileDragExit(const juce::StringArray&)
+{
+    isFileDragHover = false;
+    repaint();
+}
+
+void DetectorAudioProcessorEditor::filesDropped(const juce::StringArray& files, int, int)
+{
+    isFileDragHover = false;
+    repaint();
+
+    for (const auto& path : files)
+    {
+        juce::File file(path);
+        if (!file.existsAsFile())
+            continue;
+
+        const auto ext = file.getFileExtension().toLowerCase();
+        if (ext == ".mid" || ext == ".midi")
+        {
+            juce::FileInputStream stream(file);
+            juce::MidiFile midiFile;
+            if (stream.openedOk() && midiFile.readFrom(stream))
+            {
+                std::array<float, 12> mChroma {};
+                std::array<float, 12> mBass {};
+                for (int t = 0; t < midiFile.getNumTracks(); ++t)
+                {
+                    if (const auto* track = midiFile.getTrack(t))
+                    {
+                        for (int e = 0; e < track->getNumEvents(); ++e)
+                        {
+                            const auto& msg = track->getEventPointer(e)->message;
+                            if (msg.isNoteOn())
+                            {
+                                const int n = msg.getNoteNumber();
+                                mChroma[static_cast<size_t>(n % 12)] += 1.0f;
+                                if (n < 60)
+                                    mBass[static_cast<size_t>(n % 12)] += 1.0f;
+                            }
+                        }
+                    }
+                }
+                audioProcessor.getKeyEngine().analyzeChromaDirect(mChroma, mBass, audioProcessor.getCurrentConfig());
+            }
+            break;
+        }
+
+        juce::AudioFormatManager formatManager;
+        formatManager.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(file));
+        if (reader == nullptr || reader->lengthInSamples <= 0)
+            continue;
+
+        const juce::int64 maxWindow = static_cast<juce::int64>(reader->sampleRate * 60.0);
+        const juce::int64 startSample = (reader->lengthInSamples > maxWindow)
+                                            ? ((reader->lengthInSamples - maxWindow) / 2)
+                                            : 0;
+        const int maxSamples = static_cast<int>(std::min<juce::int64>(reader->lengthInSamples - startSample, maxWindow));
+        const int numCh = static_cast<int>(std::min<unsigned int>(2u, reader->numChannels));
+        juce::AudioBuffer<float> buf(numCh, maxSamples);
+        reader->read(&buf, 0, maxSamples, startSample, true, numCh > 1);
+
+        std::vector<float> mono(static_cast<size_t>(maxSamples), 0.0f);
+        const float* ch0 = buf.getReadPointer(0);
+        const float* ch1 = (numCh > 1) ? buf.getReadPointer(1) : ch0;
+        for (int i = 0; i < maxSamples; ++i)
+            mono[static_cast<size_t>(i)] = 0.5f * (ch0[i] + ch1[i]);
+
+        const auto& apvts = audioProcessor.getAPVTS();
+        KeyDetectionConfig cfg;
+        cfg.scalePreference  = static_cast<int>(std::round(apvts.getRawParameterValue(ParameterIDs::scalePreference)->load()));
+        cfg.majorMinorFilter = static_cast<int>(std::round(apvts.getRawParameterValue(ParameterIDs::majorMinorFilter)->load()));
+        cfg.sensitivity      = apvts.getRawParameterValue(ParameterIDs::sensitivity)->load();
+        cfg.windowSizeIdx    = static_cast<int>(std::round(apvts.getRawParameterValue(ParameterIDs::windowSize)->load()));
+
+        const auto res = audioProcessor.getKeyEngine().analyzeOfflineBuffer(mono.data(), maxSamples, reader->sampleRate, cfg);
+        if (res.valid && res.rootNote >= 0)
+            audioProcessor.getKeyEngine().commitTelemetryResult(res, true);
+        break;
+    }
+}
+
+} // namespace detector

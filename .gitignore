@@ -1,0 +1,19 @@
+# Build & IDE artifacts
+build/
+out/
+.vs/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+*.filters
+CMakeUserPresets.json
+
+# Environment & secrets
+.env
+.env.*
+
+# Local backups & OS files
+backups/
+.DS_Store
+Thumbs.db
