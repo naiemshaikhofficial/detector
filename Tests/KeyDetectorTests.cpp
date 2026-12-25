@@ -403,6 +403,132 @@ int main()
         if (!pass17) ++failures;
     }
 
+    // 18. Rich Chords & Slash Bass Inversion Detection (G/B & Cmaj9)
+    {
+        DetectorTelemetry cTel;
+        KeyDetectorEngine cEng(cTel);
+        cEng.prepare(sr, 512);
+        KeyDetectionConfig cCfg;
+        cCfg.detectionMode = 0;
+        cCfg.scalePreference = 0;
+        cCfg.windowSizeIdx = 2;
+        cCfg.smoothingIdx = 0;
+        cEng.updateConfig(cCfg);
+
+        // G/B: warm B2 (47) bass + clear G4(67), B4(71), D5(74) upper triad
+        std::vector<float> gbBuf(static_cast<int>(sr * 1.2), 0.0f);
+        addHarmonicTone(gbBuf, 0, static_cast<int>(gbBuf.size()), sr, midiToFreq(47), 0.35f, 2);
+        addChord(gbBuf, 0, static_cast<int>(gbBuf.size()), sr, { 67, 71, 74 }, 0.65f, 4);
+        for (int pos = 0; pos < static_cast<int>(gbBuf.size()); pos += 512)
+            cEng.pushAudioSamples(gbBuf.data() + pos, std::min(512, static_cast<int>(gbBuf.size()) - pos));
+
+        for (int w = 0; w < 30 && cTel.chordHistory[0].bassNote.load() < 0; ++w)
+            juce::Thread::sleep(25);
+
+        const int cRoot = cTel.chordHistory[0].rootNote.load();
+        const int cBass = cTel.chordHistory[0].bassNote.load();
+        const bool pass18 = (cTel.chordCount.load() > 0 && cRoot == 7 && cBass == 11);
+        std::cout << "[" << (pass18 ? "PASS" : "FAIL") << "] 18. Slash Chord Detection (G/B)"
+                  << " | Root: " << cRoot << " | Bass: " << cBass << "\n";
+        if (!pass18) ++failures;
+    }
+
+    // 19. Roman Numerals & Slash Chord Name Formatting
+    {
+        const auto& nn = DetectorParameters::getNoteNames();
+        const juce::String slashName = formatChordName(7, static_cast<int>(ChordQuality::Major), 11, nn);
+        const juce::String rnI   = toRomanNumeral(0, static_cast<int>(ChordQuality::Major), 0);
+        const juce::String rnvi  = toRomanNumeral(9, static_cast<int>(ChordQuality::Minor), 0);
+        const juce::String rnIV  = toRomanNumeral(5, static_cast<int>(ChordQuality::Major), 0);
+        const juce::String rnV7  = toRomanNumeral(7, static_cast<int>(ChordQuality::Dom7), 0);
+        const juce::String rniio = toRomanNumeral(2, static_cast<int>(ChordQuality::Dim), 0);
+        const bool pass19 = (slashName == "G/B" && rnI == "I" && rnvi == "vi"
+                             && rnIV == "IV" && rnV7 == "V7" && rniio == "iio");
+        std::cout << "[" << (pass19 ? "PASS" : "FAIL") << "] 19. Roman Numerals & Slash Formatting"
+                  << " | " << slashName << " | " << rnI << " " << rnvi << " " << rnIV << " " << rnV7 << " " << rniio << "\n";
+        if (!pass19) ++failures;
+    }
+
+    // 20. Diatonic Scale Chords Palette (All 5 Variations + World Scales)
+    {
+        const auto cTriads = buildDiatonicScaleChords(0, static_cast<int>(ScaleType::Major), 0);
+        const auto cSev    = buildDiatonicScaleChords(0, static_cast<int>(ScaleType::Major), 1);
+        const auto cInv1   = buildDiatonicScaleChords(0, static_cast<int>(ScaleType::Major), 3);
+        const auto bhairav = buildDiatonicScaleChords(0, static_cast<int>(ScaleType::Bhairav), 0);
+        const auto hijaz   = buildDiatonicScaleChords(2, static_cast<int>(ScaleType::Hijaz), 0);
+
+        const bool pass20 = (cTriads.size() == 7
+                             && cTriads[0].rootNote == 0 && cTriads[0].quality == static_cast<int>(ChordQuality::Major)
+                             && cTriads[1].rootNote == 2 && cTriads[1].quality == static_cast<int>(ChordQuality::Minor)
+                             && cTriads[6].rootNote == 11 && cTriads[6].quality == static_cast<int>(ChordQuality::Dim)
+                             && cSev[4].quality == static_cast<int>(ChordQuality::Dom7)
+                             && cInv1[0].bassNote == 4
+                             && bhairav.size() == 7 && hijaz.size() == 7);
+        std::cout << "[" << (pass20 ? "PASS" : "FAIL") << "] 20. Diatonic Scale Chords Palette (Triad/7th/Inv/World)"
+                  << " | Cmaj7s: " << cSev.size() << " | Inv1 bass: " << cInv1[0].bassNote << "\n";
+        if (!pass20) ++failures;
+    }
+
+    // 21. Custom Chord Timeline Editing (pushCustomChord, deleteChordAt, 32-slot capacity)
+    {
+        DetectorTelemetry tTel;
+        KeyDetectorEngine tEng(tTel);
+        for (int i = 0; i < 32; ++i)
+            tEng.pushCustomChord(i % 12, i % 4, -1);
+        const int fullCnt = tTel.chordCount.load();
+        tEng.deleteChordAt(0);
+        const int afterDelCnt = tTel.chordCount.load();
+        const bool pass21 = (fullCnt == 32 && afterDelCnt == 31);
+        std::cout << "[" << (pass21 ? "PASS" : "FAIL") << "] 21. 32-Chord Timeline Push & Delete"
+                  << " | Full: " << fullCnt << " | After Delete: " << afterDelCnt << "\n";
+        if (!pass21) ++failures;
+    }
+
+    // 22. Live Tuning Offset Cents (+25c detuned signal)
+    {
+        DetectorTelemetry dTel;
+        KeyDetectorEngine dEng(dTel);
+        dEng.prepare(sr, 512);
+        KeyDetectionConfig dCfg;
+        dCfg.detectionMode = 0;
+        dCfg.windowSizeIdx = 1;
+        dCfg.smoothingIdx = 0;
+        dEng.updateConfig(dCfg);
+
+        const double numS = sr * 1.5;
+        std::vector<float> sharpBuf(static_cast<size_t>(numS), 0.0f);
+        const float shiftRatio = std::pow(2.0f, 25.0f / 1200.0f);
+        for (int m : { 48, 60, 63, 67 })
+            addHarmonicTone(sharpBuf, 0, static_cast<int>(numS), sr, midiToFreq(m) * shiftRatio, 0.25f, 4);
+        for (int pos = 0; pos < static_cast<int>(sharpBuf.size()); pos += 512)
+            dEng.pushAudioSamples(sharpBuf.data() + pos, std::min(512, static_cast<int>(sharpBuf.size()) - pos));
+
+        for (int w = 0; w < 30 && dTel.tuningOffsetCents.load() < 5.0f; ++w)
+            juce::Thread::sleep(25);
+
+        const float cents = dTel.tuningOffsetCents.load();
+        const bool pass22 = (cents > 5.0f);
+        std::cout << "[" << (pass22 ? "PASS" : "FAIL") << "] 22. Live Tuning Offset Cents (+25c)"
+                  << " | Measured Cents: " << cents << "\n";
+        if (!pass22) ++failures;
+    }
+
+    // 23. All 31 World Scales Mask & Parent Root Integrity
+    {
+        bool allOk = true;
+        for (int sIdx = 0; sIdx <= 30; ++sIdx)
+        {
+            const auto mask = buildScaleNoteMask(0, sIdx);
+            int cnt = 0;
+            for (bool b : mask) if (b) ++cnt;
+            const auto parent = computeParentRootScale(0, sIdx);
+            if (cnt < 5 || parent.first < 0 || scaleTypeToString(sIdx).isEmpty())
+                allOk = false;
+        }
+        std::cout << "[" << (allOk ? "PASS" : "FAIL") << "] 23. All 31 World Scales Mask & Parent Integrity\n";
+        if (!allOk) ++failures;
+    }
+
     std::cout << "\nTotal failures: " << failures << "\n";
     return failures == 0 ? 0 : 1;
 }

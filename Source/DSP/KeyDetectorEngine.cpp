@@ -675,9 +675,9 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
     const float totalPh = phaseEnergy[0] + phaseEnergy[1] + phaseEnergy[2];
     if (totalPh > 1e-6f)
     {
-        const float centsEst = ((phaseEnergy[1] - phaseEnergy[2]) / totalPh) * 33.3f;
+        const float centsEst = juce::jlimit(-49.0f, 49.0f, ((phaseEnergy[1] - phaseEnergy[2]) / totalPh) * 65.0f);
         const float prevCents = telemetry.tuningOffsetCents.load(std::memory_order_relaxed);
-        telemetry.tuningOffsetCents.store(prevCents * 0.85f + centsEst * 0.15f, std::memory_order_relaxed);
+        telemetry.tuningOffsetCents.store(prevCents * 0.70f + centsEst * 0.30f, std::memory_order_relaxed);
     }
 
     std::array<float, 12> frameChroma {};
@@ -1200,17 +1200,21 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
 
     for (int root = 0; root < 12; ++root)
     {
-        const float bassBonus = bassChroma[static_cast<size_t>(root)] * 0.30f;
+        const float bassBonus = bassChroma[static_cast<size_t>(root)] * 0.12f;
         for (const auto& tpl : kTemplates)
         {
             float inSum = 0.0f;
             int diatonicHits = 0;
+            int presentTones = 0;
             std::array<bool, 12> inChord {};
             for (int k = 0; k < tpl.count; ++k)
             {
                 const int pc = (root + tpl.intervals[static_cast<size_t>(k)]) % 12;
                 inChord[static_cast<size_t>(pc)] = true;
-                inSum += chroma[static_cast<size_t>(pc)];
+                const float cVal = chroma[static_cast<size_t>(pc)];
+                inSum += cVal;
+                if (cVal > 0.10f)
+                    ++presentTones;
                 if (hasKey && keyMask[static_cast<size_t>(pc)])
                     ++diatonicHits;
             }
@@ -1220,7 +1224,8 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
                     outSum += chroma[static_cast<size_t>(pc)];
 
             const float normIn = inSum / static_cast<float>(tpl.count);
-            const float penalty = outSum * 0.22f;
+            const float penalty = outSum * 0.22f + static_cast<float>(tpl.count - presentTones) * 0.12f;
+            const float completeBonus = (presentTones == tpl.count) ? 0.18f : 0.0f;
             float triadBias = 0.0f;
             if (tpl.quality == static_cast<int>(ChordQuality::Major) || tpl.quality == static_cast<int>(ChordQuality::Minor))
                 triadBias = 0.08f;
@@ -1234,7 +1239,7 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
                      || tpl.quality == static_cast<int>(ChordQuality::Min7b5))
                 triadBias = -0.03f;
             const float diatonicBonus = (hasKey && diatonicHits == tpl.count) ? 0.16f : 0.0f;
-            const float score = normIn + bassBonus + triadBias + diatonicBonus - penalty;
+            const float score = normIn + bassBonus + triadBias + diatonicBonus + completeBonus - penalty;
 
             if (score > bestScore)
             {
