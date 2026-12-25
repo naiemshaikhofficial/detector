@@ -272,8 +272,8 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     lastSeenGeneration = audioProcessor.getTelemetry().resultGeneration.load(std::memory_order_relaxed);
 
     setResizable(true, true);
-    setResizeLimits(760, 460, 1920, 1080);
-    setSize(980, 580);
+    setResizeLimits(760, 480, 1920, 1080);
+    setSize(1020, 610);
 
     startTimerHz(18);
 }
@@ -451,6 +451,16 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
             g.fillEllipse(scx - 2.4f, sy - 2.4f, 4.8f, 4.8f);
         }
 
+        // Calibrated studio meter micro-ticks beside the rail bar
+        const float tickX0 = isLeft ? (rx + railW - 4.0f * s) : (rx + 1.5f * s);
+        const float tickX1 = tickX0 + 2.5f * s;
+        g.setColour(juce::Colour(0x28ffffff));
+        for (int t = 0; t <= 8; ++t)
+        {
+            const float ty = handleY + (handleH * static_cast<float>(t) / 8.0f);
+            g.drawLine(tickX0, ty, tickX1, ty, (t % 2 == 0) ? 1.1f : 0.7f);
+        }
+
         const float edgeX = isLeft ? (rx + railW) : rx;
         g.setColour(juce::Colour(0xc8000000));
         g.fillRect(isLeft ? edgeX : (edgeX - 2.5f), 0.0f, 2.5f, h);
@@ -551,7 +561,7 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         const int sW = static_cast<int>(164.0f * s);
         const int sH = static_cast<int>(40.0f * s);
         const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(26.0f * s);
-        const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(14.0f * s);
+        const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(16.0f * s);
         const int logoY = (arcBotY + deckTopY - sH) / 2;
         g.setOpacity(0.78f);
         g.drawImageWithin(detectorScriptLogo,
@@ -559,6 +569,14 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
                           juce::RectanglePlacement::centred);
         g.setOpacity(1.0f);
     }
+
+    // Subtle octave micro-labels beneath Left & Right Split Pianos
+    g.setColour(juce::Colour(0xff525664));
+    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    g.drawText("OCT 4  •  C4 - B4", pianoLeft.getX() + 4, pianoLeft.getBottom() + 4,
+               140, 12, juce::Justification::centredLeft, false);
+    g.drawText("C5 - B5  •  OCT 5", pianoRight.getRight() - 144, pianoRight.getBottom() + 4,
+               140, 12, juce::Justification::centredRight, false);
 }
 
 void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
@@ -1149,9 +1167,22 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
         g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(13.0f)).boldened());
     else
         g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+
+    // Signal status micro-dot inside Scale/Notes bar
+    g.setColour(isAudioActive ? juce::Colour(0xff38f5b2) : juce::Colour(0xff454954));
+    g.fillEllipse(b.getX() + 12.0f, b.getCentreY() - 3.0f, 6.0f, 6.0f);
+
+    g.setColour(keyAccent);
     g.drawText(scaleLabel,
-               static_cast<int>(b.getX() + 14.0f), static_cast<int>(b.getY()),
-               360, static_cast<int>(b.getHeight()), juce::Justification::centredLeft, true);
+               static_cast<int>(b.getX() + 24.0f), static_cast<int>(b.getY()),
+               370, static_cast<int>(b.getHeight()), juce::Justification::centredLeft, true);
+
+    const int confInt = static_cast<int>(std::round(audioProcessor.getTelemetry().confidencePercent.load(std::memory_order_relaxed)));
+    g.setColour(juce::Colour(0xff8e94a4));
+    g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    g.drawText("CONF " + juce::String(confInt) + "%",
+               static_cast<int>(b.getRight() - 78.0f), static_cast<int>(b.getY()),
+               66, static_cast<int>(b.getHeight()), juce::Justification::centredRight, false);
 
     g.setColour(juce::Colour(0xffe2e6f0));
     if (scriptTypeface != nullptr)
@@ -1159,8 +1190,8 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
     else
         g.setFont(juce::Font(juce::FontOptions(11.5f).withStyle("Bold")));
     g.drawText("NOTES:   " + notesStr,
-               static_cast<int>(b.getX() + 380.0f), static_cast<int>(b.getY()),
-               static_cast<int>(b.getWidth() - 394.0f), static_cast<int>(b.getHeight()),
+               static_cast<int>(b.getX() + 400.0f), static_cast<int>(b.getY()),
+               static_cast<int>(b.getWidth() - 486.0f), static_cast<int>(b.getHeight()),
                juce::Justification::centredRight, true);
 }
 
@@ -1208,8 +1239,8 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
 
     const auto chords = buildDiatonicScaleChords(displayRoot, displayScale, chordVariationMode);
     currentDiatonicCount = static_cast<int>(std::min<size_t>(7, chords.size()));
-    const int availW = (bX + bW - varW - 12) - curX;
-    const int pillW = std::min(88, std::max(52, (availW - 6 * 7) / std::max(1, currentDiatonicCount)));
+    const int availW = (bX + bW - varW - 14) - curX;
+    const int pillW = std::min(90, std::max(54, (availW - 6 * 9) / std::max(1, currentDiatonicCount)));
 
     for (int i = 0; i < currentDiatonicCount; ++i)
     {
@@ -1220,19 +1251,21 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
         scaleChordSlotRects[static_cast<size_t>(i)] = rect;
 
         g.setColour(i == 0 ? juce::Colour(0x1ecbd0dc) : juce::Colour(0xff0f0f0f));
-        g.fillRoundedRectangle(rect.toFloat(), 5.0f);
+        g.fillRoundedRectangle(rect.toFloat(), 5.5f);
         g.setColour(i == 0 ? juce::Colour(0x68cbd0dc) : juce::Colour(0x28eeeeee));
-        g.drawRoundedRectangle(rect.toFloat(), 5.0f, 1.0f);
+        g.drawRoundedRectangle(rect.toFloat(), 5.5f, 1.0f);
+        g.setColour(juce::Colour(0x14ffffff));
+        g.drawHorizontalLine(rect.getY() + 1, static_cast<float>(rect.getX() + 4), static_cast<float>(rect.getRight() - 4));
 
         g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffcfd4e2));
         g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-        g.drawText(name, rect.getX() + 2, rect.getY() + 2, rect.getWidth() - 4, 13, juce::Justification::centred, true);
+        g.drawText(name, rect.getX() + 2, rect.getY() + 3, rect.getWidth() - 4, 13, juce::Justification::centred, true);
 
         g.setColour(i == 0 ? juce::Colour(0xffc0c6d4) : juce::Colour(0xff727888));
         g.setFont(juce::Font(juce::FontOptions(8.5f)));
-        g.drawText(ch.roman, rect.getX() + 2, rect.getY() + 14, rect.getWidth() - 4, 10, juce::Justification::centred, false);
+        g.drawText(ch.roman, rect.getX() + 2, rect.getY() + 15, rect.getWidth() - 4, 10, juce::Justification::centred, false);
 
-        curX += pillW + 7;
+        curX += pillW + 9;
     }
 }
 
@@ -1688,7 +1721,7 @@ void DetectorAudioProcessorEditor::resized()
     const int h = getHeight();
     const float s = juce::jlimit(0.85f, 1.45f, static_cast<float>(w) / 880.0f);
 
-    const int sidePad = static_cast<int>(14.0f * s) + 12;
+    const int sidePad = static_cast<int>(18.0f * s) + 14;
 
     // Top-right Lock & Info (i) (DRAG MIDI sits right to the left of Lock)
     infoBtn.setBounds(w - sidePad - 24, 13, 24, 24);
@@ -1697,20 +1730,20 @@ void DetectorAudioProcessorEditor::resized()
     lockBtn.setAlpha(0.0f);
 
     // Bottom strip (History on left, Settings + v1.0.0 on right)
-    const int botY = h - 40;
+    const int botY = h - 42;
     historyBtn.setBounds(sidePad, botY - 2, 28, 28);
     historyBtn.setAlpha(0.0f);
     settingsBtn.setBounds(w - sidePad - 28, botY - 2, 28, 28);
     settingsBtn.setAlpha(0.0f);
 
-    const float bs = juce::jlimit(0.82f, 1.05f, static_cast<float>(w) / 980.0f);
-    const int modeW  = static_cast<int>(106.0f * bs);
-    const int prefW  = static_cast<int>(140.0f * bs);
-    const int mmW    = static_cast<int>(144.0f * bs);
-    const int bindW  = static_cast<int>(48.0f * bs);
-    const int whiteW = static_cast<int>(70.0f * bs);
-    const int voiceW = static_cast<int>(70.0f * bs);
-    const int gap    = static_cast<int>(8.0f * bs);
+    const float bs = juce::jlimit(0.82f, 1.05f, static_cast<float>(w) / 1020.0f);
+    const int modeW  = static_cast<int>(108.0f * bs);
+    const int prefW  = static_cast<int>(144.0f * bs);
+    const int mmW    = static_cast<int>(148.0f * bs);
+    const int bindW  = static_cast<int>(50.0f * bs);
+    const int whiteW = static_cast<int>(74.0f * bs);
+    const int voiceW = static_cast<int>(74.0f * bs);
+    const int gap    = static_cast<int>(10.0f * bs);
     const int totalCenterW = modeW + prefW + mmW + bindW + whiteW + voiceW + gap * 5;
     int cx = w / 2 - totalCenterW / 2;
 
@@ -1721,14 +1754,14 @@ void DetectorAudioProcessorEditor::resized()
     whiteKeysBtn.setBounds(cx, botY, whiteW, 24);       whiteKeysBtn.setAlpha(0.0f); cx += whiteW + gap;
     voiceLeadBtn.setBounds(cx, botY, voiceW, 24);       voiceLeadBtn.setAlpha(0.0f);
 
-    // Spacious Bottom Deck: 10px vertical gaps between Scale/Notes, Chords, and Scale Chords
-    scaleBarBounds         = juce::Rectangle<int>(sidePad, botY - 38, w - sidePad * 2, 26);
-    chordsStripBounds      = juce::Rectangle<int>(sidePad, botY - 74, w - sidePad * 2, 26);
-    scaleChordsStripBounds = juce::Rectangle<int>(sidePad, botY - 110, w - sidePad * 2, 26);
+    // Spacious Bottom Deck: 12px vertical gaps & 28px crisp pill rows
+    scaleBarBounds         = juce::Rectangle<int>(sidePad, botY - 42, w - sidePad * 2, 28);
+    chordsStripBounds      = juce::Rectangle<int>(sidePad, botY - 82, w - sidePad * 2, 28);
+    scaleChordsStripBounds = juce::Rectangle<int>(sidePad, botY - 122, w - sidePad * 2, 28);
 
     // Upper Stage: Center Key Ring + Symmetrical Left & Right 1-Octave Split Pianos
     const int hdrBot   = static_cast<int>(54.0f * s);
-    const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(14.0f * s);
+    const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(16.0f * s);
     const int stageH   = std::max(160, deckTopY - hdrBot);
     const int dialSize = juce::jlimit(116, 168, static_cast<int>(126.0f * s));
     const int ringCY   = hdrBot + static_cast<int>(stageH * 0.42f);
