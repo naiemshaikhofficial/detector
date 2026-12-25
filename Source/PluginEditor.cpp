@@ -36,7 +36,7 @@ namespace
                                  || scaleType == static_cast<int>(ScaleType::Lydian)
                                  || scaleType == static_cast<int>(ScaleType::Mixolydian)
                                  || scaleType == static_cast<int>(ScaleType::PentatonicMajor));
-        return isMajorFamily ? juce::Colour(0xffe2b578) : juce::Colour(0xff72d5e8);
+        return isMajorFamily ? juce::Colour(0xffd0d5e2) : juce::Colour(0xff72d5e8);
     }
 } // namespace
 
@@ -52,7 +52,7 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
                          p.getAPVTS(),
                          ParameterIDs::majorMinorFilter,
                          { 0, 1, 2 },
-                         { juce::Colour(0xffa985e0), juce::Colour(0xffe2b578), juce::Colour(0xff72d5e8) }),
+                         { juce::Colour(0xffa985e0), juce::Colour(0xffcbd0dc), juce::Colour(0xff72d5e8) }),
       pianoLeft(p.getTelemetry(), 60, 1),
       pianoRight(p.getTelemetry(), 72, 1),
       advancedOverlay(p.getAPVTS()),
@@ -272,8 +272,8 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     lastSeenGeneration = audioProcessor.getTelemetry().resultGeneration.load(std::memory_order_relaxed);
 
     setResizable(true, true);
-    setResizeLimits(760, 420, 1920, 1080);
-    setSize(960, 540);
+    setResizeLimits(760, 460, 1920, 1080);
+    setSize(980, 580);
 
     startTimerHz(18);
 }
@@ -687,12 +687,12 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             g.drawText("Search", searchBtn.getBounds(), juce::Justification::centred, false);
         }
 
-        g.setColour(hasChords ? juce::Colour(0x1ee2b578) : juce::Colour(0xff0d0d0d));
+        g.setColour(hasChords ? juce::Colour(0x1ecbd0dc) : juce::Colour(0xff0e0e0e));
         g.fillRoundedRectangle(df, 5.0f);
-        g.setColour(hasChords ? juce::Colour(0x70e2b578) : juce::Colour(0x28eeeeee));
+        g.setColour(hasChords ? juce::Colour(0x68cbd0dc) : juce::Colour(0x28eeeeee));
         g.drawRoundedRectangle(df, 5.0f, 1.0f);
 
-        const juce::Colour dmCol = hasChords ? juce::Colour(0xffe2b578) : juce::Colour(0xff8e94a6);
+        const juce::Colour dmCol = hasChords ? juce::Colour(0xffe4e8f2) : juce::Colour(0xff8e94a6);
         g.setColour(dmCol);
         for (int row = 0; row < 2; ++row)
             for (int col = 0; col < 2; ++col)
@@ -1179,19 +1179,19 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
     const int bW = scaleChordsStripBounds.getWidth();
 
     int curX = bX;
-    g.setColour(juce::Colour(0xff787e90));
+    g.setColour(juce::Colour(0xff7a8090));
     g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
-    g.drawText("SCALE CHORDS", curX, bY, 82, bH, juce::Justification::centredLeft, false);
-    curX += 84;
+    g.drawText("SCALE CHORDS", curX, bY, 84, bH, juce::Justification::centredLeft, false);
+    curX += 88;
 
     static constexpr const char* kVarNames[5] = { "Triad", "7th", "9th", "1st Inv", "2nd Inv" };
-    const int varW = 66;
+    const int varW = 68;
     const auto varRect = juce::Rectangle<int>(bX + bW - varW, bY + 2, varW, bH - 4);
     variationBtn.setBounds(varRect);
     variationBtn.setAlpha(0.0f);
-    g.setColour(chordVariationMode > 0 ? juce::Colour(0x24e2b578) : juce::Colour(0xff0d0d0d));
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0x24cbd0dc) : juce::Colour(0xff0f0f0f));
     g.fillRoundedRectangle(varRect.toFloat(), 5.0f);
-    g.setColour(chordVariationMode > 0 ? juce::Colour(0x88e2b578) : juce::Colour(0x2aeeeeee));
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0x80cbd0dc) : juce::Colour(0x2aeeeeee));
     g.drawRoundedRectangle(varRect.toFloat(), 5.0f, 1.0f);
     g.setColour(chordVariationMode > 0 ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
     g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
@@ -1202,14 +1202,14 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
         g.setColour(juce::Colour(0xff525666));
         g.setFont(juce::Font(juce::FontOptions(10.0f)));
         g.drawText("Detect a key to unlock its 7 compatible scale chords (click to hear, drag to DAW)",
-                   curX, bY, bW - 84 - varW - 8, bH, juce::Justification::centredLeft, false);
+                   curX, bY, bW - 88 - varW - 10, bH, juce::Justification::centredLeft, false);
         return;
     }
 
     const auto chords = buildDiatonicScaleChords(displayRoot, displayScale, chordVariationMode);
     currentDiatonicCount = static_cast<int>(std::min<size_t>(7, chords.size()));
-    const int availW = (bX + bW - varW - 8) - curX;
-    const int pillW = std::min(88, std::max(52, (availW - 6 * 5) / std::max(1, currentDiatonicCount)));
+    const int availW = (bX + bW - varW - 12) - curX;
+    const int pillW = std::min(88, std::max(52, (availW - 6 * 7) / std::max(1, currentDiatonicCount)));
 
     for (int i = 0; i < currentDiatonicCount; ++i)
     {
@@ -1219,20 +1219,20 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
         const auto rect = juce::Rectangle<int>(curX, bY, pillW, bH);
         scaleChordSlotRects[static_cast<size_t>(i)] = rect;
 
-        g.setColour(i == 0 ? juce::Colour(0x1ee2b578) : juce::Colour(0xff0d0d0d));
+        g.setColour(i == 0 ? juce::Colour(0x1ecbd0dc) : juce::Colour(0xff0f0f0f));
         g.fillRoundedRectangle(rect.toFloat(), 5.0f);
-        g.setColour(i == 0 ? juce::Colour(0x78e2b578) : juce::Colour(0x2ceeeeee));
+        g.setColour(i == 0 ? juce::Colour(0x68cbd0dc) : juce::Colour(0x28eeeeee));
         g.drawRoundedRectangle(rect.toFloat(), 5.0f, 1.0f);
 
         g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffcfd4e2));
         g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-        g.drawText(name, rect.getX() + 2, rect.getY() + 1, rect.getWidth() - 4, 13, juce::Justification::centred, true);
+        g.drawText(name, rect.getX() + 2, rect.getY() + 2, rect.getWidth() - 4, 13, juce::Justification::centred, true);
 
-        g.setColour(i == 0 ? juce::Colour(0xffe2b578) : juce::Colour(0xff787e90));
+        g.setColour(i == 0 ? juce::Colour(0xffc0c6d4) : juce::Colour(0xff727888));
         g.setFont(juce::Font(juce::FontOptions(8.5f)));
-        g.drawText(ch.roman, rect.getX() + 2, rect.getY() + 13, rect.getWidth() - 4, 10, juce::Justification::centred, false);
+        g.drawText(ch.roman, rect.getX() + 2, rect.getY() + 14, rect.getWidth() - 4, 10, juce::Justification::centred, false);
 
-        curX += pillW + 5;
+        curX += pillW + 7;
     }
 }
 
@@ -1279,20 +1279,20 @@ void DetectorAudioProcessorEditor::drawChordsAndRankedStrip(juce::Graphics& g)
         chordSlotRects[static_cast<size_t>(i)] = rect;
 
         const bool isSel = selectedChords[static_cast<size_t>(i)];
-        g.setColour(isSel ? juce::Colour(0x30e2b578) : (i == 0 ? juce::Colour(0x2472d5e8) : juce::Colour(0xff0d0d0d)));
+        g.setColour(isSel ? juce::Colour(0x30d0d5e2) : (i == 0 ? juce::Colour(0x2272d5e8) : juce::Colour(0xff0f0f0f)));
         g.fillRoundedRectangle(rf, 5.0f);
-        g.setColour(isSel ? juce::Colour(0xffe2b578) : (i == 0 ? juce::Colour(0x8872d5e8) : juce::Colour(0x30eeeeee)));
+        g.setColour(isSel ? juce::Colour(0xffd0d5e2) : (i == 0 ? juce::Colour(0x8872d5e8) : juce::Colour(0x28eeeeee)));
         g.drawRoundedRectangle(rf, 5.0f, isSel ? 1.4f : 1.0f);
 
         if (rn.isNotEmpty())
         {
             g.setColour(i == 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c5d4));
             g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-            g.drawText(name, rect.getX(), rect.getY() + 1, rect.getWidth(), 13, juce::Justification::centred, false);
+            g.drawText(name, rect.getX(), rect.getY() + 2, rect.getWidth(), 13, juce::Justification::centred, false);
 
-            g.setColour(i == 0 ? juce::Colour(0xff72d5e8) : juce::Colour(0xff787e90));
+            g.setColour(i == 0 ? juce::Colour(0xff72d5e8) : juce::Colour(0xff727888));
             g.setFont(juce::Font(juce::FontOptions(8.5f)));
-            g.drawText(rn, rect.getX(), rect.getY() + 13, rect.getWidth(), 10, juce::Justification::centred, false);
+            g.drawText(rn, rect.getX(), rect.getY() + 14, rect.getWidth(), 10, juce::Justification::centred, false);
         }
         else
         {
@@ -1301,7 +1301,7 @@ void DetectorAudioProcessorEditor::drawChordsAndRankedStrip(juce::Graphics& g)
             g.drawText(name, rect, juce::Justification::centred, false);
         }
 
-        curX += pillW + 4;
+        curX += pillW + 6;
     }
 
     if (totalChords > 0)
@@ -1697,20 +1697,20 @@ void DetectorAudioProcessorEditor::resized()
     lockBtn.setAlpha(0.0f);
 
     // Bottom strip (History on left, Settings + v1.0.0 on right)
-    const int botY = h - 38;
+    const int botY = h - 40;
     historyBtn.setBounds(sidePad, botY - 2, 28, 28);
     historyBtn.setAlpha(0.0f);
     settingsBtn.setBounds(w - sidePad - 28, botY - 2, 28, 28);
     settingsBtn.setAlpha(0.0f);
 
-    const float bs = juce::jlimit(0.82f, 1.05f, static_cast<float>(w) / 960.0f);
+    const float bs = juce::jlimit(0.82f, 1.05f, static_cast<float>(w) / 980.0f);
     const int modeW  = static_cast<int>(106.0f * bs);
     const int prefW  = static_cast<int>(140.0f * bs);
     const int mmW    = static_cast<int>(144.0f * bs);
-    const int bindW  = static_cast<int>(46.0f * bs);
-    const int whiteW = static_cast<int>(68.0f * bs);
-    const int voiceW = static_cast<int>(68.0f * bs);
-    const int gap    = static_cast<int>(6.0f * bs);
+    const int bindW  = static_cast<int>(48.0f * bs);
+    const int whiteW = static_cast<int>(70.0f * bs);
+    const int voiceW = static_cast<int>(70.0f * bs);
+    const int gap    = static_cast<int>(8.0f * bs);
     const int totalCenterW = modeW + prefW + mmW + bindW + whiteW + voiceW + gap * 5;
     int cx = w / 2 - totalCenterW / 2;
 
@@ -1721,10 +1721,10 @@ void DetectorAudioProcessorEditor::resized()
     whiteKeysBtn.setBounds(cx, botY, whiteW, 24);       whiteKeysBtn.setAlpha(0.0f); cx += whiteW + gap;
     voiceLeadBtn.setBounds(cx, botY, voiceW, 24);       voiceLeadBtn.setAlpha(0.0f);
 
-    // Compact Bottom Deck: Scale/Notes Bar + Chords/Ranked Strip + Scale Chords Palette
-    scaleBarBounds       = juce::Rectangle<int>(sidePad, botY - 34, w - sidePad * 2, 24);
-    chordsStripBounds    = juce::Rectangle<int>(sidePad, botY - 64, w - sidePad * 2, 24);
-    scaleChordsStripBounds = juce::Rectangle<int>(sidePad, botY - 94, w - sidePad * 2, 24);
+    // Spacious Bottom Deck: 10px vertical gaps between Scale/Notes, Chords, and Scale Chords
+    scaleBarBounds         = juce::Rectangle<int>(sidePad, botY - 38, w - sidePad * 2, 26);
+    chordsStripBounds      = juce::Rectangle<int>(sidePad, botY - 74, w - sidePad * 2, 26);
+    scaleChordsStripBounds = juce::Rectangle<int>(sidePad, botY - 110, w - sidePad * 2, 26);
 
     // Upper Stage: Center Key Ring + Symmetrical Left & Right 1-Octave Split Pianos
     const int hdrBot   = static_cast<int>(54.0f * s);
