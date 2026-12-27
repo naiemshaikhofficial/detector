@@ -1,6 +1,47 @@
-PRODUCER TOY - DETECTOR END USER LICENSE AGREEMENT (EULA)
+PRODUCER TOY - DETECTOR
+END USER LICENSE AGREEMENT (EULA)
+Version 1.0 | Effective Date: December 2026
+Publisher: Producer Toy (https://producertoy.com)
 
-By installing or using Producer Toy DETECTOR, you agree to the following terms:
-1. License Grant: Producer Toy grants you a non-exclusive, non-transferable license to install and use DETECTOR on your personal studio computers in accordance with your purchased activation seats.
-2. Restrictions: You may not reverse-engineer, decompile, disassemble, redistribute, resell, or share your license keys or offline license files.
-3. Support: https://producertoy.com/support
+IMPORTANT - READ CAREFULLY BEFORE INSTALLING, ACTIVATING, OR USING THIS SOFTWARE.
+
+This End User License Agreement ("Agreement" or "EULA") is a legally binding contract between you (either an individual or a single legal entity, "Licensee" or "You") and Producer Toy ("Licensor") governing your use of the Producer Toy DETECTOR software, including its VST3 plugins (32-bit and 64-bit), Standalone application, installer, documentation, graphics, and any updates (collectively, the "Software").
+
+By clicking "I accept the agreement", installing, copying, activating, or otherwise using the Software, You agree to be bound by all terms of this Agreement. If You do not agree, do not install or use the Software.
+
+1. OWNERSHIP & INTELLECTUAL PROPERTY
+The Software is licensed, not sold. Producer Toy retains all right, title, and interest in and to the Software, including all copyrights, trademarks ("Producer Toy", "DETECTOR"), trade secrets, DSP algorithms, user interface designs, icons, and cryptographic licensing mechanisms. All rights not expressly granted to You under this Agreement are reserved by Producer Toy.
+
+2. LICENSE GRANT & PERMITTED USE
+Subject to Your compliance with this Agreement and payment of applicable license fees:
+(a) Single-User Seat License: Producer Toy grants You a personal, non-exclusive, non-transferable, non-sublicensable, revocable license to install and use the Software on computers owned or controlled by You, strictly within the activation seat limit of Your purchased license (up to 3 active machines per license unless otherwise stated on Your receipt).
+(b) Commercial Audio Production: You may use the Software to analyze audio/MIDI and export MIDI chords/scales for use in both commercial and non-commercial music, film, game, and broadcast productions royalty-free.
+
+3. STRICT ANTI-PIRACY, ANTI-CRACKING & PROHIBITED CONDUCT
+To protect Producer Toy and its paying customers, You expressly agree that You SHALL NOT, and shall not permit any third party to:
+(a) Reverse Engineer or Decompile: Reverse engineer, decompile, disassemble, debug, dump memory, trace, or otherwise attempt to discover the source code, DSP algorithms, or cryptographic keys of the Software, except strictly to the extent such restriction is prohibited by mandatory applicable law.
+(b) Bypass Security or Licensing: Bypass, disable, spoof, emulate, hook, patch, or tamper with any license verification, Ed25519 signature check, hardware/machine-ID binding, anti-tamper check, or activation mechanism in the Software.
+(c) Keygens, Cracks & Unauthorized Licenses: Create, use, host, sell, or distribute key generators ("keygens"), cracked or patched binaries, modified VST3/EXE files, or unauthorized/forged offline license files (.ptlic).
+(d) Piracy & Unauthorized Redistribution: Share, leak, publish, upload, torrent, mirror, bundle, rent, lease, lend, sublicense, or resell Your serial key, offline license file, or any copy of the Software or installer on any website, forum, file-sharing network, or third-party platform.
+(e) Multi-User / Commercial Site Abuse: Use a single-user license across multiple unrelated individuals, studios, or classrooms without purchasing the required number of seats.
+
+4. LICENSE VERIFICATION, PRIVACY & REVOCATION
+(a) Local & Online Verification: The Software uses cryptographic signatures and machine-bound identifiers to verify license authenticity. If You use online activation, only license/machine verification data is transmitted; Producer Toy NEVER collects, uploads, or monitors Your audio, MIDI, or DAW project files.
+(b) Key Revocation: Producer Toy reserves the right to immediately deactivate, blacklist, or revoke any serial key or license file that is leaked, shared publicly, disputed/charged back, or used in violation of this Agreement, without notice or refund.
+
+5. SUPPORT & UPDATES
+Technical support, license transfers, and machine seat resets are available at https://producertoy.com/support. Minor updates within v1.x are provided at Producer Toy's discretion.
+
+6. DISCLAIMER OF WARRANTIES
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITH ALL FAULTS AND WITHOUT WARRANTY OF ANY KIND. PRODUCER TOY DISCLAIMS ALL EXPRESS, IMPLIED, OR STATUTORY WARRANTIES, INCLUDING IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, AND NON-INFRINGEMENT.
+
+7. LIMITATION OF LIABILITY
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL PRODUCER TOY BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES (INCLUDING LOSS OF PROFITS, DATA, AUDIO RECORDINGS, OR BUSINESS INTERRUPTION) ARISING OUT OF OR RELATED TO THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. PRODUCER TOY'S TOTAL CUMULATIVE LIABILITY UNDER THIS AGREEMENT SHALL NOT EXCEED THE AMOUNT ACTUALLY PAID BY YOU FOR THE SOFTWARE.
+
+8. TERMINATION
+This Agreement is effective until terminated. Your license terminates automatically without notice if You fail to comply with any term of this Agreement (including Section 3). Upon termination, You must immediately cease all use of the Software and permanently delete all copies from all devices. Sections 1, 3, 4(b), 6, 7, 8, and 9 survive termination.
+
+9. GENERAL & SEVERABILITY
+If any provision of this Agreement is held invalid or unenforceable by a court of competent jurisdiction, the remaining provisions shall remain in full force and effect. This Agreement constitutes the entire agreement between You and Producer Toy regarding the Software.
+
+Contact & Legal Inquiries: https://producertoy.com/support

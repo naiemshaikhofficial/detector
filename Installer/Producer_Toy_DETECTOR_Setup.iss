@@ -65,6 +65,8 @@ Source: "..\build\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{c
 Source: "..\build32\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{commoncf32}\VST3\DETECTOR.vst3"; Components: vst3_32; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\Detector_artefacts\Release\Standalone\DETECTOR.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 Source: "Assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "EULA.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Producer Toy\DETECTOR"; Filename: "{app}\DETECTOR.exe"; Components: standalone
