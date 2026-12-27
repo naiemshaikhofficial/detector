@@ -588,9 +588,9 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
     // Subtle octave micro-labels beneath Left & Right Split Pianos
     g.setColour(juce::Colour(0xff525664));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-    g.drawText("OCT 4  •  C4 - B4", pianoLeft.getX() + 4, pianoLeft.getBottom() + 4,
+    g.drawText("OCT 4  |  C4 - B4", pianoLeft.getX() + 4, pianoLeft.getBottom() + 4,
                140, 12, juce::Justification::centredLeft, false);
-    g.drawText("C5 - B5  •  OCT 5", pianoRight.getRight() - 144, pianoRight.getBottom() + 4,
+    g.drawText("C5 - B5  |  OCT 5", pianoRight.getRight() - 144, pianoRight.getBottom() + 4,
                140, 12, juce::Justification::centredRight, false);
 }
 
@@ -969,45 +969,25 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
     const float r = kb.getWidth() * 0.5f;
     const bool hover = centerKeyTriggerBtn.isMouseOver();
 
-    const juce::Colour keyAccent = scaleAccentColour(displayRoot, displayScale);
     const float arcR = r + 5.0f * s;
 
-    // 1. Deep Obsidian Disc + Ambient Cyan/Violet/Magenta Glow
-    if (isPoweredOn)
+    // 1. Clean Icon-Matched Split Glowing Half-Arcs ONLY (top arc & bottom arc, open left & right)
+    // JUCE addCentredArc: 0 = 12 o'clock (top), +pi/2 = 3 o'clock (right), +pi = 6 o'clock (bottom), -pi/2 = 9 o'clock (left)
     {
-        const float aura = hover ? 0.28f : (isAudioActive ? 0.24f : 0.14f);
-        juce::ColourGradient ambientGrad(juce::Colour(0xff00f0ff).withAlpha(aura), cx - arcR, cy,
-                                         juce::Colour(0xffff2ed1).withAlpha(aura), cx + arcR, cy + arcR * 0.4f, false);
-        ambientGrad.addColour(0.5, juce::Colour(0xff6a4cff).withAlpha(aura * 0.85f));
-        g.setGradientFill(ambientGrad);
-        g.fillEllipse(cx - arcR - 18.0f * s, cy - arcR - 18.0f * s,
-                      (arcR + 18.0f * s) * 2.0f, (arcR + 18.0f * s) * 2.0f);
-    }
-
-    // Pure deep charcoal inner circle (matches the DETECTOR app icon)
-    juce::ColourGradient discGrad(juce::Colour(0xff14151a), cx, cy - arcR,
-                                  juce::Colour(0xff08090c), cx, cy + arcR, false);
-    g.setGradientFill(discGrad);
-    g.fillEllipse(cx - arcR, cy - arcR, arcR * 2.0f, arcR * 2.0f);
-
-    // 2. Icon-Matched Split Glowing Half-Arcs (Top Arc & Bottom Arc, open left & right)
-    {
-        // Top half-arc: sweeps from upper-left (-2.80 rad) across top (-pi/2) to upper-right (-0.34 rad)
         juce::Path topArc;
-        topArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, -2.80f, -0.34f, true);
+        topArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, -1.32f, 1.32f, true);
 
-        // Bottom half-arc: sweeps from lower-right (+0.34 rad) across bottom (+pi/2) to lower-left (+2.80 rad)
         juce::Path botArc;
-        botArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, 0.34f, 2.80f, true);
+        botArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, 1.82f, 4.46f, true);
 
-        const float glowBoost = isPoweredOn ? (isAudioActive || isCapturing || hover ? 1.0f : 0.84f) : 0.20f;
+        const float glowBoost = isPoweredOn ? (isAudioActive || isCapturing || hover ? 1.0f : 0.88f) : 0.22f;
 
-        // Top Arc Gradient: Bright Cyan (#00f0ff) -> Electric Blue (#2d7eff) -> Vivid Violet (#8b3dff)
+        // Top Arc: Bright Cyan (#00f0ff) -> Electric Blue (#2d7eff) -> Vivid Violet (#8b3dff)
         juce::ColourGradient topGrad(juce::Colour(0xff00f0ff), cx - arcR, cy - arcR * 0.25f,
                                      juce::Colour(0xff8b3dff), cx + arcR, cy - arcR * 0.25f, false);
         topGrad.addColour(0.45, juce::Colour(0xff2d7eff));
 
-        // Bottom Arc Gradient: Bright Cyan (#00f0ff) -> Electric Blue (#3b82f6) -> Violet (#8b3dff) -> Hot Magenta (#ff2ed1)
+        // Bottom Arc: Bright Cyan (#00f0ff) -> Electric Blue (#3b82f6) -> Violet (#8b3dff) -> Hot Magenta (#ff2ed1)
         juce::ColourGradient botGrad(juce::Colour(0xff00f0ff), cx - arcR, cy + arcR * 0.25f,
                                      juce::Colour(0xffff2ed1), cx + arcR, cy + arcR * 0.25f, false);
         botGrad.addColour(0.35, juce::Colour(0xff3b82f6));
@@ -1018,17 +998,17 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
             if (isPoweredOn)
             {
                 g.setGradientFill(grad);
-                g.setOpacity(0.18f * glowBoost);
-                g.strokePath(path, juce::PathStrokeType(16.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.setOpacity(0.22f * glowBoost);
+                g.strokePath(path, juce::PathStrokeType(14.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
                 g.setGradientFill(grad);
-                g.setOpacity(0.38f * glowBoost);
-                g.strokePath(path, juce::PathStrokeType(7.5f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+                g.setOpacity(0.42f * glowBoost);
+                g.strokePath(path, juce::PathStrokeType(6.5f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
 
             g.setGradientFill(grad);
             g.setOpacity(glowBoost);
-            g.strokePath(path, juce::PathStrokeType(3.4f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.strokePath(path, juce::PathStrokeType(3.4f * s, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
             g.setOpacity(1.0f);
         };
 
@@ -1036,58 +1016,13 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         strokeNeonArc(botArc, botGrad);
     }
 
-    // 3. Symmetrical Micro-Dots along outer top & bottom arcs (live clock-step pulse)
-    {
-        constexpr int kDots = 6;
-        const float dotOrbitR = arcR + 12.0f * s;
-        const int activeIdx = dotStep % kDots;
-
-        for (int i = 0; i < kDots; ++i)
-        {
-            const float frac = static_cast<float>(i) / static_cast<float>(kDots - 1) - 0.5f;
-            const float spanRad = 1.56f;
-
-            const float aTop = -juce::MathConstants<float>::halfPi + frac * spanRad;
-            const float tx = cx + std::cos(aTop) * dotOrbitR;
-            const float ty = cy + std::sin(aTop) * dotOrbitR;
-            const bool topLit = isPoweredOn && (isAudioActive || isCapturing) && (i == activeIdx);
-
-            const float aBot = juce::MathConstants<float>::halfPi - frac * spanRad;
-            const float bx = cx + std::cos(aBot) * dotOrbitR;
-            const float by = cy + std::sin(aBot) * dotOrbitR;
-            const bool botLit = isPoweredOn && (isAudioActive || isCapturing) && (i == (kDots - 1 - activeIdx));
-
-            const juce::Colour dotColTop = softAuroraAt(static_cast<float>(i) / static_cast<float>(kDots) * 0.65f);
-            const juce::Colour dotColBot = softAuroraAt(1.0f - static_cast<float>(i) / static_cast<float>(kDots));
-
-            auto drawArcDot = [&](float dx, float dy, bool lit, const juce::Colour& col)
-            {
-                if (lit)
-                {
-                    g.setColour(col.withAlpha(0.45f));
-                    g.fillEllipse(dx - 5.2f * s, dy - 5.2f * s, 10.4f * s, 10.4f * s);
-                    g.setColour(col);
-                    g.fillEllipse(dx - 2.6f * s, dy - 2.6f * s, 5.2f * s, 5.2f * s);
-                }
-                else
-                {
-                    g.setColour(juce::Colour(isPoweredOn ? 0x48c4d0f0 : 0x1aeef2fa));
-                    g.fillEllipse(dx - 1.6f * s, dy - 1.6f * s, 3.2f * s, 3.2f * s);
-                }
-            };
-
-            drawArcDot(tx, ty, topLit, dotColTop);
-            drawArcDot(bx, by, botLit, dotColBot);
-        }
-    }
-
-    // 4. Centered White "Detector" Script Logo right in the middle gap (just like the icon)
+    // 2. Centered White "Detector" Script Logo right in the middle gap (just like the icon)
     if (detectorScriptLogo.isValid())
     {
-        const float logoW = arcR * 1.72f;
-        const float logoH = arcR * 0.56f;
+        const float logoW = arcR * 1.76f;
+        const float logoH = arcR * 0.58f;
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity(isPoweredOn ? 0.96f : 0.30f);
+        g.setOpacity(isPoweredOn ? 0.98f : 0.30f);
         g.drawImageWithin(detectorScriptLogo,
                           static_cast<int>(cx - logoW * 0.5f),
                           static_cast<int>(cy - logoH * 0.5f),
@@ -1097,36 +1032,32 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         g.setOpacity(1.0f);
     }
 
-    // 5. Key & Scale Readout in Upper Pocket + Root Scale in Lower Pocket (cleanly separated from logo)
-    juce::String keyLine = isPoweredOn ? (isAudioActive ? "LISTENING" : "READY") : "BYPASSED";
+    // 3. Colorful Detected Scale Readout directly above the Power Button (no ROOT text)
+    juce::String scaleLine = isPoweredOn ? (isAudioActive ? "LISTENING..." : "READY") : "BYPASSED";
     if (displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
-        keyLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
+        scaleLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
 
-    const float keyFontSz = std::max(12.0f, arcR * 0.25f);
-    g.setColour(displayRoot >= 0 && isPoweredOn ? juce::Colour(0xfff5f8ff) : juce::Colour(0xff9aa8c4));
-    g.setFont(juce::Font(juce::FontOptions(keyFontSz).withStyle("Bold")));
-    g.drawText(keyLine,
-               static_cast<int>(cx - arcR * 0.78f),
-               static_cast<int>(cy - arcR * 0.76f),
-               static_cast<int>(arcR * 1.56f),
-               static_cast<int>(arcR * 0.34f),
-               juce::Justification::centred, true);
+    const int pbTop = powerBtn.getY();
+    const int labelH = static_cast<int>(24.0f * s);
+    const int labelY = pbTop - labelH - static_cast<int>(4.0f * s);
+    const int labelW = static_cast<int>(260.0f * s);
+    const auto labelRect = juce::Rectangle<float>(cx - labelW * 0.5f, static_cast<float>(labelY),
+                                                  static_cast<float>(labelW), static_cast<float>(labelH));
 
+    g.setFont(juce::Font(juce::FontOptions(17.0f * s).withStyle("Bold")));
     if (displayRoot >= 0 && isPoweredOn)
     {
-        const juce::String rootScaleStr = (displayParentRoot >= 0 && displayParentRoot < 12)
-                                            ? ("ROOT: " + DetectorParameters::getNoteNames()[displayParentRoot]
-                                               + " " + scaleTypeToString(displayParentScale).toUpperCase())
-                                            : "ROOT: LISTENING...";
-        g.setColour(keyAccent.interpolatedWith(juce::Colours::white, 0.35f));
-        g.setFont(juce::Font(juce::FontOptions(std::max(9.5f, arcR * 0.16f)).withStyle("Bold")));
-        g.drawText(rootScaleStr,
-                   static_cast<int>(cx - arcR * 0.78f),
-                   static_cast<int>(cy + arcR * 0.42f),
-                   static_cast<int>(arcR * 1.56f),
-                   static_cast<int>(arcR * 0.28f),
-                   juce::Justification::centred, true);
+        juce::ColourGradient scaleGrad(juce::Colour(0xff00f0ff), labelRect.getX(), labelRect.getCentreY(),
+                                       juce::Colour(0xffff2ed1), labelRect.getRight(), labelRect.getCentreY(), false);
+        scaleGrad.addColour(0.35, juce::Colour(0xff3b82f6));
+        scaleGrad.addColour(0.70, juce::Colour(0xff9d4eff));
+        g.setGradientFill(scaleGrad);
     }
+    else
+    {
+        g.setColour(juce::Colour(isPoweredOn ? 0xff7be8ff : 0xff5a5e6c));
+    }
+    g.drawText(scaleLine, labelRect.toNearestInt(), juce::Justification::centred, true);
 }
 
 void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const juce::Rectangle<float>& /*area*/)
@@ -1160,7 +1091,7 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
         if (mask[static_cast<size_t>(pc)])
         {
             if (notesStr.isNotEmpty())
-                notesStr += "   •   ";
+                notesStr += "   ";
             notesStr += noteNames[pc];
         }
     }
@@ -1176,7 +1107,7 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
     {
         const int cInt = static_cast<int>(std::round(cents));
         const int hzEst = static_cast<int>(std::round(440.0 * std::pow(2.0, static_cast<double>(cents) / 1200.0)));
-        scaleLabel += "   •   " + juce::String(cInt > 0 ? "+" : "") + juce::String(cInt) + "c (" + juce::String(hzEst) + "Hz)";
+        scaleLabel += "   |   " + juce::String(cInt > 0 ? "+" : "") + juce::String(cInt) + "c (" + juce::String(hzEst) + "Hz)";
     }
 
     g.setColour(keyAccent);
@@ -1802,9 +1733,9 @@ void DetectorAudioProcessorEditor::resized()
     pianoLeft.setBounds(centerKeyTriggerBtn.getX() - ringGap - symW, pianoY, symW, pianoH);
     pianoRight.setBounds(rightPianoX, pianoY, symW, pianoH);
 
-    // Power button centered cleanly beneath the split-arc Detector ring
-    const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(20.0f * s);
-    const int powerY = (arcBotY + deckTopY - 28) / 2;
+    // Power button positioned neatly below the colorful Scale readout
+    const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(16.0f * s);
+    const int powerY = juce::jmax(arcBotY + static_cast<int>(28.0f * s), (arcBotY + deckTopY - 28) / 2 + static_cast<int>(12.0f * s));
     powerBtn.setBounds(w / 2 - 14, powerY, 28, 28);
     powerBtn.setAlpha(0.0f);
 
