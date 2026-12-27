@@ -83,7 +83,7 @@ LicensePanel::LicensePanel(std::function<void()> onCloseCallback)
 
     // Method 1: Serial Controls
     addAndMakeVisible(serialEditor);
-    serialEditor.setTextToShowWhenEmpty("PT-WID-XXXX-XXXX-XXXX-XXXX", juce::Colour(0xff52525b));
+    serialEditor.setTextToShowWhenEmpty("PT-DET-XXXX-XXXX-XXXX-XXXX", juce::Colour(0xff52525b));
     serialEditor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0a0b0e));
     serialEditor.setColour(juce::TextEditor::textColourId, juce::Colours::white);
     serialEditor.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff27272a));
@@ -321,7 +321,7 @@ void LicensePanel::handleImportOffline()
     }
 
     licenseChooser = std::make_unique<juce::FileChooser>(
-        "Select your Width license file (.ptlic)", juce::File(), "*.ptlic");
+        "Select your DETECTOR license file (.ptlic)", juce::File(), "*.ptlic");
 
     juce::Component::SafePointer<LicensePanel> safeThis(this);
     licenseChooser->launchAsync(
