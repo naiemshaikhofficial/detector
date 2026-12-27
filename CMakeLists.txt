@@ -17,7 +17,9 @@ if(WIN32)
         add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
         add_compile_options("$<$<CONFIG:Release>:/GS;/guard:cf>")
         if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-            add_link_options("$<$<CONFIG:Release>:/DYNAMICBASE;/HIGHENTROPYVA;/NXCOMPAT;/GUARD:CF>")
+            add_link_options("$<$<CONFIG:Release>:/DYNAMICBASE;/HIGHENTROPYVA;/NXCOMPAT;/GUARD:CF;/OPT:REF;/OPT:ICF>")
+        else()
+            add_link_options("$<$<CONFIG:Release>:/DYNAMICBASE;/NXCOMPAT;/GUARD:CF;/OPT:REF;/OPT:ICF>")
         endif()
     endif()
 endif()
@@ -75,6 +77,11 @@ target_sources(Detector
         Source/DSP/DetectorTelemetry.h
         Source/DSP/KeyDetectorEngine.cpp
         Source/DSP/KeyDetectorEngine.h
+        Source/Licensing/Ed25519Verifier.h
+        Source/Licensing/LicenseClient.cpp
+        Source/Licensing/LicenseClient.h
+        Source/Security/PluginSecurity.cpp
+        Source/Security/PluginSecurity.h
         Source/UI/DetectorLookAndFeel.cpp
         Source/UI/DetectorLookAndFeel.h
         Source/UI/HeaderBarComponent.h
@@ -86,6 +93,8 @@ target_sources(Detector
         Source/UI/AdvancedSettingsPanel.h
         Source/UI/SegmentedPillComponent.h
         Source/UI/RotaryKnobComponent.h
+        Source/UI/LicensePanel.cpp
+        Source/UI/LicensePanel.h
 )
 
 target_include_directories(Detector
@@ -93,6 +102,8 @@ target_include_directories(Detector
         Source
         Source/Parameters
         Source/DSP
+        Source/Licensing
+        Source/Security
         Source/UI
 )
 
@@ -118,6 +129,7 @@ target_link_libraries(Detector
         juce::juce_gui_extra
         juce::juce_data_structures
         juce::juce_events
+        juce::juce_cryptography
         juce::juce_core
     PUBLIC
         juce::juce_recommended_config_flags
@@ -153,6 +165,7 @@ target_link_libraries(DetectorTests
         juce::juce_audio_basics
         juce::juce_dsp
         juce::juce_gui_basics
+        juce::juce_cryptography
         juce::juce_core
         juce::juce_events
 )

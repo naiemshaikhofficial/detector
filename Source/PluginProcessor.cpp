@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Licensing/LicenseClient.h"
+#include "Security/PluginSecurity.h"
 #include <algorithm>
 #include <cmath>
 
@@ -15,9 +17,14 @@ DetectorAudioProcessor::DetectorAudioProcessor()
 {
     cacheParameterPointers();
     syncEngineConfig();
+    detector::licensing::LicenseClient::getInstance().initialize();
+    detector::security::SecurityEngine::getInstance().startSecurityMonitor();
 }
 
-DetectorAudioProcessor::~DetectorAudioProcessor() = default;
+DetectorAudioProcessor::~DetectorAudioProcessor()
+{
+    detector::security::SecurityEngine::getInstance().stopSecurityMonitor();
+}
 
 void DetectorAudioProcessor::cacheParameterPointers()
 {

@@ -212,6 +212,28 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     };
     addAndMakeVisible(searchBtn);
 
+    licenseBtn.setButtonText("");
+    licenseBtn.setTooltip("License & Activation (Producer Toy Account / Serial Key / Offline File)");
+    licenseBtn.onClick = [this]()
+    {
+        if (licenseOverlay != nullptr)
+        {
+            licenseOverlay->setVisible(!licenseOverlay->isVisible());
+            if (licenseOverlay->isVisible())
+            {
+                historyOverlay.setVisible(false);
+                advancedOverlay.setVisible(false);
+                timelineOverlay.setVisible(false);
+                fifthsOverlay.setVisible(false);
+                searchOverlay.setVisible(false);
+                infoOverlay.setVisible(false);
+                licenseOverlay->refreshState();
+                licenseOverlay->toFront(true);
+            }
+        }
+    };
+    addAndMakeVisible(licenseBtn);
+
     soundBtn.setButtonText("");
     soundBtn.setTooltip("Cycle Audition Sound: Rhodes / Piano / Pad / Pluck");
     soundBtn.onClick = [this]()
@@ -268,6 +290,13 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     addChildComponent(fifthsOverlay);
     addChildComponent(searchOverlay);
     addChildComponent(infoOverlay);
+    licenseOverlay = std::make_unique<detector::ui::LicensePanel>([this]()
+    {
+        if (licenseOverlay != nullptr)
+            licenseOverlay->setVisible(false);
+        repaint();
+    });
+    addChildComponent(*licenseOverlay);
 
     lastSeenGeneration = audioProcessor.getTelemetry().resultGeneration.load(std::memory_order_relaxed);
 
@@ -703,6 +732,22 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             g.setColour(srOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
             g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
             g.drawText("Search", searchBtn.getBounds(), juce::Justification::centred, false);
+        }
+
+        const bool isLic = detector::licensing::LicenseClient::getInstance().isLicenseValid();
+        const int lcW = static_cast<int>(64.0f * s);
+        const int lcX = srX - lcW - 8;
+        licenseBtn.setBounds(lcX, dmY, lcW, dmH);
+        licenseBtn.setAlpha(0.0f);
+        {
+            const auto lcf = licenseBtn.getBounds().toFloat();
+            g.setColour(isLic ? juce::Colour(0x1838f5b2) : juce::Colour(0x1ecbd0dc));
+            g.fillRoundedRectangle(lcf, 5.0f);
+            g.setColour(isLic ? juce::Colour(0x6638f5b2) : juce::Colour(0x55cbd0dc));
+            g.drawRoundedRectangle(lcf, 5.0f, 1.0f);
+            g.setColour(isLic ? juce::Colour(0xff38f5b2) : juce::Colour(0xffe4e8f2));
+            g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+            g.drawText(isLic ? "PRO" : "ACTIVATE", licenseBtn.getBounds(), juce::Justification::centred, false);
         }
 
         g.setColour(hasChords ? juce::Colour(0x1ecbd0dc) : juce::Colour(0xff0e0e0e));
@@ -1802,6 +1847,8 @@ void DetectorAudioProcessorEditor::resized()
     fifthsOverlay.setBounds(w / 2 - 150, h / 2 - 145, 300, 290);
     searchOverlay.setBounds(w / 2 - 260, h / 2 - 165, 520, 330);
     infoOverlay.setBounds(w / 2 - 245, h / 2 - 125, 490, 250);
+    if (licenseOverlay != nullptr)
+        licenseOverlay->setBounds(0, 0, w, h);
 }
 
 bool DetectorAudioProcessorEditor::isInterestedInFileDrag(const juce::StringArray& files)

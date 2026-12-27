@@ -1,5 +1,6 @@
 # Build & IDE artifacts
 build/
+build32/
 out/
 .vs/
 *.user
@@ -9,9 +10,11 @@ out/
 *.filters
 CMakeUserPresets.json
 
-# Environment & secrets
+# Environment, secrets & private signing keys
 .env
 .env.*
+keys/
+*.privkey
 
 # Local backups & OS files
 backups/

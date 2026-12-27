@@ -9,6 +9,7 @@
 #include "UI/KeyHistoryComponent.h"
 #include "UI/PianoKeyboardComponent.h"
 #include "UI/AdvancedSettingsPanel.h"
+#include "UI/LicensePanel.h"
 #include <array>
 
 namespace detector
@@ -542,6 +543,7 @@ private:
     juce::TextButton timelineBtn;
     juce::TextButton fifthsBtn;
     juce::TextButton searchBtn;
+    juce::TextButton licenseBtn;
     juce::TextButton soundBtn;
     juce::TextButton variationBtn;
 
@@ -558,6 +560,7 @@ private:
     CircleOfFifthsOverlay fifthsOverlay;
     ScaleSearchOverlay searchOverlay;
     InfoOverlay infoOverlay;
+    std::unique_ptr<detector::ui::LicensePanel> licenseOverlay;
 
     juce::Rectangle<int> scaleBarBounds;
     juce::Rectangle<int> chordsStripBounds;

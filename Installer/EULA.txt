@@ -1,0 +1,6 @@
+PRODUCER TOY - DETECTOR END USER LICENSE AGREEMENT (EULA)
+
+By installing or using Producer Toy DETECTOR, you agree to the following terms:
+1. License Grant: Producer Toy grants you a non-exclusive, non-transferable license to install and use DETECTOR on your personal studio computers in accordance with your purchased activation seats.
+2. Restrictions: You may not reverse-engineer, decompile, disassemble, redistribute, resell, or share your license keys or offline license files.
+3. Support: https://producertoy.com/support
