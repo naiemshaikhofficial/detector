@@ -158,20 +158,20 @@ public:
 
         static constexpr int whiteSemitones[7] = { 0, 2, 4, 5, 7, 9, 11 };
 
-        // Vivid, pop-bright aurora palette on pure charcoal (rich saturation, crisp contrast)
+        // Bright luminous Cyan -> Electric Blue -> Violet -> Hot Magenta icon palette
         static constexpr uint32_t softNoteColors[12] = {
-            0xff2ef2ff, // C  - Pop Electric Cyan
-            0xff4ca8ff, // C# - Pop Cobalt Sky
-            0xff6c7cff, // D  - Pop Indigo Blue
-            0xff9f68ff, // D# - Pop Vivid Iris
-            0xffcb62ff, // E  - Pop Neon Violet
-            0xffff5ce0, // F  - Pop Hot Magenta
-            0xffff549a, // F# - Pop Rose Pink
-            0xffff6678, // G  - Pop Coral Red
-            0xffff8f4c, // G# - Pop Tangerine
-            0xffffcb47, // A  - Pop Solar Gold
-            0xffc8f24b, // A# - Pop Electric Lime
-            0xff38f5b2  // B  - Pop Emerald Mint
+            0xff00f0ff, // C  - Electric Cyan
+            0xff18c8ff, // C# - Bright Sky Cyan
+            0xff2d9cff, // D  - Luminous Azure
+            0xff3b7eff, // D# - Electric Cobalt
+            0xff5d64ff, // E  - Neon Indigo
+            0xff7b4dff, // F  - Deep Electric Violet
+            0xff8b3dff, // F# - Vivid Violet
+            0xffab38ff, // G  - Bright Purple
+            0xffcc33f0, // G# - Neon Orchid
+            0xffe830df, // A  - Vivid Magenta
+            0xffff2ed1, // A# - Hot Neon Magenta
+            0xff00e5ff  // B  - Radiant Aqua
         };
 
         // 1. White Keys

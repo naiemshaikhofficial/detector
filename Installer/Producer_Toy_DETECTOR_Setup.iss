@@ -28,6 +28,9 @@ InfoBeforeFile=README.txt
 
 OutputDir=Output
 OutputBaseFilename=Producer_Toy_DETECTOR_Installer_v1.0.0
+SetupIconFile=Assets\app_icon.ico
+WizardImageFile=Assets\wizard_large.bmp
+WizardSmallImageFile=Assets\wizard_small.bmp
 
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -43,6 +46,7 @@ ShowLanguageDialog=no
 DisableWelcomePage=no
 
 UninstallDisplayName={#MyAppPublisher} {#MyAppName}
+UninstallDisplayIcon={app}\app_icon.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -60,6 +64,7 @@ Name: "standalone"; Description: "DETECTOR Standalone Application (64-bit)"; Typ
 Source: "..\build\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{commoncf64}\VST3\DETECTOR.vst3"; Components: vst3_64; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build32\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{commoncf32}\VST3\DETECTOR.vst3"; Components: vst3_32; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\Detector_artefacts\Release\Standalone\DETECTOR.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+Source: "Assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Producer Toy\DETECTOR"; Filename: "{app}\DETECTOR.exe"; Components: standalone

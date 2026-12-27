@@ -63,6 +63,8 @@ juce_add_plugin(Detector
     PLUGIN_MANUFACTURER_CODE PrTy
     PLUGIN_CODE Dtct
     FORMATS VST3 Standalone
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
     PRODUCT_NAME "DETECTOR"
     DESCRIPTION "Professional Real-Time Musical Key & Scale Detection Plugin"
 )

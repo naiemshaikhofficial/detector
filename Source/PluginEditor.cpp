@@ -11,13 +11,13 @@ namespace
     juce::Colour softAuroraAt(float t) noexcept
     {
         static constexpr uint32_t stops[7] = {
-            0xff2ef2ff, // Pop Electric Cyan
-            0xff5d8aff, // Pop Cobalt Indigo
-            0xffb85cff, // Pop Vivid Violet
-            0xffff54a8, // Pop Hot Rose
-            0xffff8a47, // Pop Tangerine
-            0xffffcf40, // Pop Solar Gold
-            0xff38f5b2  // Pop Emerald Mint
+            0xff00f0ff, // Bright Electric Cyan
+            0xff1eb6ff, // Luminous Sky Blue
+            0xff2d7eff, // Electric Cobalt Blue
+            0xff6a5cff, // Indigo Violet
+            0xff8b3dff, // Vivid Neon Violet
+            0xffc635f2, // Electric Orchid
+            0xffff2ed1  // Hot Neon Magenta
         };
         const float wrapped = t - std::floor(t);
         const float scaled  = wrapped * 6.0f;
@@ -585,20 +585,6 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
                           static_cast<int>(108.0f * s), static_cast<int>(30.0f * s),
                           juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
 
-    if (detectorScriptLogo.isValid())
-    {
-        const int sW = static_cast<int>(164.0f * s);
-        const int sH = static_cast<int>(40.0f * s);
-        const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(26.0f * s);
-        const int deckTopY = scaleChordsStripBounds.getY() - static_cast<int>(16.0f * s);
-        const int logoY = (arcBotY + deckTopY - sH) / 2;
-        g.setOpacity(0.78f);
-        g.drawImageWithin(detectorScriptLogo,
-                          static_cast<int>(cx) - sW / 2, logoY, sW, sH,
-                          juce::RectanglePlacement::centred);
-        g.setOpacity(1.0f);
-    }
-
     // Subtle octave micro-labels beneath Left & Right Split Pianos
     g.setColour(juce::Colour(0xff525664));
     g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
@@ -656,12 +642,11 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             liquid.lineTo(hx + handleW, barRect.getBottom());
             liquid.closeSubPath();
 
-            // Pop-bright full-spectrum RGB gradient rising from bottom to top
-            juce::ColourGradient rgbGrad(juce::Colour(0xff2ef2ff), hx, barRect.getBottom(),
-                                         juce::Colour(0xffff54a8), hx, barRect.getY(), false);
-            rgbGrad.addColour(0.25, juce::Colour(0xff38f5b2));
-            rgbGrad.addColour(0.50, juce::Colour(0xffffcf40));
-            rgbGrad.addColour(0.75, juce::Colour(0xffb85cff));
+            // Bright Cyan -> Electric Blue -> Violet -> Hot Magenta liquid meter gradient
+            juce::ColourGradient rgbGrad(juce::Colour(0xff00f0ff), hx, barRect.getBottom(),
+                                         juce::Colour(0xffff2ed1), hx, barRect.getY(), false);
+            rgbGrad.addColour(0.33, juce::Colour(0xff2d7eff));
+            rgbGrad.addColour(0.68, juce::Colour(0xff8b3dff));
             g.setGradientFill(rgbGrad);
             g.fillPath(liquid);
 
@@ -985,64 +970,109 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
     const bool hover = centerKeyTriggerBtn.isMouseOver();
 
     const juce::Colour keyAccent = scaleAccentColour(displayRoot, displayScale);
+    const float arcR = r + 5.0f * s;
 
-    // 1. Deep 3D Shadow + Outer Colorful Soft-Aurora Glow Halo
-    const float outerR = r + 14.0f * s;
-    g.setColour(juce::Colour(0xb8000000));
-    g.fillEllipse(cx - outerR - 3.0f, cy - outerR + 4.0f, (outerR + 3.0f) * 2.0f, (outerR + 3.0f) * 2.0f);
-
+    // 1. Deep Obsidian Disc + Ambient Cyan/Violet/Magenta Glow
     if (isPoweredOn)
     {
-        g.setColour(keyAccent.withAlpha(hover ? 0.24f : (isAudioActive ? 0.20f : 0.11f)));
-        g.fillEllipse(cx - outerR - 10.0f * s, cy - outerR - 10.0f * s,
-                      (outerR + 10.0f * s) * 2.0f, (outerR + 10.0f * s) * 2.0f);
+        const float aura = hover ? 0.28f : (isAudioActive ? 0.24f : 0.14f);
+        juce::ColourGradient ambientGrad(juce::Colour(0xff00f0ff).withAlpha(aura), cx - arcR, cy,
+                                         juce::Colour(0xffff2ed1).withAlpha(aura), cx + arcR, cy + arcR * 0.4f, false);
+        ambientGrad.addColour(0.5, juce::Colour(0xff6a4cff).withAlpha(aura * 0.85f));
+        g.setGradientFill(ambientGrad);
+        g.fillEllipse(cx - arcR - 18.0f * s, cy - arcR - 18.0f * s,
+                      (arcR + 18.0f * s) * 2.0f, (arcR + 18.0f * s) * 2.0f);
     }
 
-    // 3D Machined Charcoal Housing between Outer & Inner Rings
-    juce::ColourGradient housingGrad(juce::Colour(0xff232323), cx - outerR, cy - outerR,
-                                     juce::Colour(0xff0b0b0b), cx + outerR, cy + outerR, false);
-    g.setGradientFill(housingGrad);
-    g.fillEllipse(cx - outerR, cy - outerR, outerR * 2.0f, outerR * 2.0f);
+    // Pure deep charcoal inner circle (matches the DETECTOR app icon)
+    juce::ColourGradient discGrad(juce::Colour(0xff14151a), cx, cy - arcR,
+                                  juce::Colour(0xff08090c), cx, cy + arcR, false);
+    g.setGradientFill(discGrad);
+    g.fillEllipse(cx - arcR, cy - arcR, arcR * 2.0f, arcR * 2.0f);
 
-    // 2. Symmetrical Top & Bottom Arc Dots (6 dots top, 6 dots bottom, slow 1-sec clock step in opposite directions!)
+    // 2. Icon-Matched Split Glowing Half-Arcs (Top Arc & Bottom Arc, open left & right)
+    {
+        // Top half-arc: sweeps from upper-left (-2.80 rad) across top (-pi/2) to upper-right (-0.34 rad)
+        juce::Path topArc;
+        topArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, -2.80f, -0.34f, true);
+
+        // Bottom half-arc: sweeps from lower-right (+0.34 rad) across bottom (+pi/2) to lower-left (+2.80 rad)
+        juce::Path botArc;
+        botArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, 0.34f, 2.80f, true);
+
+        const float glowBoost = isPoweredOn ? (isAudioActive || isCapturing || hover ? 1.0f : 0.84f) : 0.20f;
+
+        // Top Arc Gradient: Bright Cyan (#00f0ff) -> Electric Blue (#2d7eff) -> Vivid Violet (#8b3dff)
+        juce::ColourGradient topGrad(juce::Colour(0xff00f0ff), cx - arcR, cy - arcR * 0.25f,
+                                     juce::Colour(0xff8b3dff), cx + arcR, cy - arcR * 0.25f, false);
+        topGrad.addColour(0.45, juce::Colour(0xff2d7eff));
+
+        // Bottom Arc Gradient: Bright Cyan (#00f0ff) -> Electric Blue (#3b82f6) -> Violet (#8b3dff) -> Hot Magenta (#ff2ed1)
+        juce::ColourGradient botGrad(juce::Colour(0xff00f0ff), cx - arcR, cy + arcR * 0.25f,
+                                     juce::Colour(0xffff2ed1), cx + arcR, cy + arcR * 0.25f, false);
+        botGrad.addColour(0.35, juce::Colour(0xff3b82f6));
+        botGrad.addColour(0.70, juce::Colour(0xff8b3dff));
+
+        auto strokeNeonArc = [&](const juce::Path& path, const juce::ColourGradient& grad)
+        {
+            if (isPoweredOn)
+            {
+                g.setGradientFill(grad);
+                g.setOpacity(0.18f * glowBoost);
+                g.strokePath(path, juce::PathStrokeType(16.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+                g.setGradientFill(grad);
+                g.setOpacity(0.38f * glowBoost);
+                g.strokePath(path, juce::PathStrokeType(7.5f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+
+            g.setGradientFill(grad);
+            g.setOpacity(glowBoost);
+            g.strokePath(path, juce::PathStrokeType(3.4f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setOpacity(1.0f);
+        };
+
+        strokeNeonArc(topArc, topGrad);
+        strokeNeonArc(botArc, botGrad);
+    }
+
+    // 3. Symmetrical Micro-Dots along outer top & bottom arcs (live clock-step pulse)
     {
         constexpr int kDots = 6;
-        const float dotOrbitR = outerR + 11.0f * s;
+        const float dotOrbitR = arcR + 12.0f * s;
         const int activeIdx = dotStep % kDots;
 
         for (int i = 0; i < kDots; ++i)
         {
-            const float frac = static_cast<float>(i) / static_cast<float>(kDots - 1) - 0.5f; // -0.5 .. +0.5
-            const float spanRad = 1.56f; // symmetrical top & bottom arcs clear of wings
+            const float frac = static_cast<float>(i) / static_cast<float>(kDots - 1) - 0.5f;
+            const float spanRad = 1.56f;
 
-            // Top arc dot (left -> right: 0..5)
             const float aTop = -juce::MathConstants<float>::halfPi + frac * spanRad;
             const float tx = cx + std::cos(aTop) * dotOrbitR;
             const float ty = cy + std::sin(aTop) * dotOrbitR;
             const bool topLit = isPoweredOn && (isAudioActive || isCapturing) && (i == activeIdx);
 
-            // Bottom arc dot (right -> left: 5..0, opposite direction!)
             const float aBot = juce::MathConstants<float>::halfPi - frac * spanRad;
             const float bx = cx + std::cos(aBot) * dotOrbitR;
             const float by = cy + std::sin(aBot) * dotOrbitR;
             const bool botLit = isPoweredOn && (isAudioActive || isCapturing) && (i == (kDots - 1 - activeIdx));
 
-            const juce::Colour dotColTop = softAuroraAt(static_cast<float>(i) / static_cast<float>(kDots));
+            const juce::Colour dotColTop = softAuroraAt(static_cast<float>(i) / static_cast<float>(kDots) * 0.65f);
             const juce::Colour dotColBot = softAuroraAt(1.0f - static_cast<float>(i) / static_cast<float>(kDots));
 
             auto drawArcDot = [&](float dx, float dy, bool lit, const juce::Colour& col)
             {
                 if (lit)
                 {
-                    g.setColour(col.withAlpha(0.38f));
+                    g.setColour(col.withAlpha(0.45f));
                     g.fillEllipse(dx - 5.2f * s, dy - 5.2f * s, 10.4f * s, 10.4f * s);
                     g.setColour(col);
                     g.fillEllipse(dx - 2.6f * s, dy - 2.6f * s, 5.2f * s, 5.2f * s);
                 }
                 else
                 {
-                    g.setColour(juce::Colour(isPoweredOn ? 0x55eef2fa : 0x20eef2fa));
-                    g.fillEllipse(dx - 1.8f * s, dy - 1.8f * s, 3.6f * s, 3.6f * s);
+                    g.setColour(juce::Colour(isPoweredOn ? 0x48c4d0f0 : 0x1aeef2fa));
+                    g.fillEllipse(dx - 1.6f * s, dy - 1.6f * s, 3.2f * s, 3.2f * s);
                 }
             };
 
@@ -1051,96 +1081,35 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         }
     }
 
-    // 2. Outer Counter-Rotating Colorful Glowing Ring (-scanAngle)
+    // 4. Centered White "Detector" Script Logo right in the middle gap (just like the icon)
+    if (detectorScriptLogo.isValid())
     {
-        const float oArcR = outerR - 2.5f * s;
-        const auto oBounds = juce::Rectangle<float>(cx - oArcR, cy - oArcR, oArcR * 2.0f, oArcR * 2.0f);
-        const float oppA = -scanAngle;
-
-        const juce::Colour oColA = softAuroraAt(scanPhase + 0.15f);
-        const juce::Colour oColB = softAuroraAt(scanPhase + 0.65f);
-        juce::ColourGradient oGrad(oColA, cx + std::cos(oppA) * oArcR, cy + std::sin(oppA) * oArcR,
-                                   oColB, cx - std::cos(oppA) * oArcR, cy - std::sin(oppA) * oArcR, false);
-
-        if (isPoweredOn)
-        {
-            g.setGradientFill(oGrad);
-            g.setOpacity(isAudioActive ? 0.28f : 0.14f);
-            g.drawEllipse(oBounds, 8.0f);
-        }
-
-        g.setGradientFill(oGrad);
-        g.setOpacity(isPoweredOn ? (isAudioActive || hover ? 0.90f : 0.62f) : 0.18f);
-        g.drawEllipse(oBounds, 2.4f);
+        const float logoW = arcR * 1.72f;
+        const float logoH = arcR * 0.56f;
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setOpacity(isPoweredOn ? 0.96f : 0.30f);
+        g.drawImageWithin(detectorScriptLogo,
+                          static_cast<int>(cx - logoW * 0.5f),
+                          static_cast<int>(cy - logoH * 0.5f),
+                          static_cast<int>(logoW),
+                          static_cast<int>(logoH),
+                          juce::RectanglePlacement::centred);
         g.setOpacity(1.0f);
     }
 
-    // 3. Inner Clockwise-Rotating Colorful Glowing Ring (+scanAngle)
-    {
-        const float iArcR = r - 2.5f;
-        const auto iBounds = juce::Rectangle<float>(cx - iArcR, cy - iArcR, iArcR * 2.0f, iArcR * 2.0f);
-
-        const juce::Colour iColA = (displayRoot >= 0 && isPoweredOn) ? keyAccent : softAuroraAt(scanPhase);
-        const juce::Colour iColB = (displayRoot >= 0 && isPoweredOn)
-                                     ? keyAccent.interpolatedWith(softAuroraAt(scanPhase + 0.45f), 0.55f)
-                                     : softAuroraAt(scanPhase + 0.45f);
-        juce::ColourGradient iGrad(iColA, cx + std::cos(scanAngle) * iArcR, cy + std::sin(scanAngle) * iArcR,
-                                   iColB, cx - std::cos(scanAngle) * iArcR, cy - std::sin(scanAngle) * iArcR, false);
-
-        if (isPoweredOn)
-        {
-            g.setGradientFill(iGrad);
-            g.setOpacity(isAudioActive ? 0.34f : 0.18f);
-            g.drawEllipse(iBounds, 9.0f);
-        }
-
-        g.setGradientFill(iGrad);
-        g.setOpacity(isPoweredOn ? (isAudioActive || isCapturing || hover ? 0.98f : 0.80f) : 0.22f);
-        g.drawEllipse(iBounds, 3.2f);
-        g.setOpacity(1.0f);
-    }
-
-    // 4. Inner Convex 3D Obsidian Glass Lens (clean neutral charcoal, zero blue tint)
-    const float innerR = r - 7.5f;
-    juce::ColourGradient glassGrad(juce::Colour(0xff151515), cx - innerR * 0.45f, cy - innerR * 0.55f,
-                                   juce::Colour(0xff060606), cx + innerR * 0.55f, cy + innerR * 0.65f, false);
-    g.setGradientFill(glassGrad);
-    g.fillEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f);
-
-    {
-        juce::Path glassSheen;
-        glassSheen.addCentredArc(cx, cy, innerR - 3.0f, innerR - 3.0f, 0.0f, -2.5f, -0.45f, true);
-        g.setColour(juce::Colour(0x22ffffff));
-        g.strokePath(glassSheen, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    juce::String rootText  = "--";
-    juce::String scaleText = isPoweredOn ? (isAudioActive ? "LISTENING" : "READY") : "BYPASSED";
+    // 5. Key & Scale Readout in Upper Pocket + Root Scale in Lower Pocket (cleanly separated from logo)
+    juce::String keyLine = isPoweredOn ? (isAudioActive ? "LISTENING" : "READY") : "BYPASSED";
     if (displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
-    {
-        rootText  = DetectorParameters::getNoteNames()[displayRoot];
-        scaleText = scaleTypeToString(displayScale).toUpperCase();
-    }
+        keyLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
 
-    const float rootFontSz = innerR * 0.72f;
-    g.setColour(juce::Colour(isPoweredOn ? 0xfff5f7fc : 0xff5a5e6c));
-    if (scriptTypeface != nullptr)
-        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(rootFontSz)).boldened());
-    else
-        g.setFont(juce::Font(juce::FontOptions(rootFontSz).withStyle("Bold")));
-
-    g.drawText(rootText, static_cast<int>(cx - innerR), static_cast<int>(cy - innerR * 0.64f),
-               static_cast<int>(innerR * 2.0f), static_cast<int>(innerR * 0.74f),
-               juce::Justification::centred, false);
-
-    g.setColour(displayRoot >= 0 && isPoweredOn ? keyAccent : juce::Colour(0xff8a90a2));
-    if (scriptTypeface != nullptr)
-        g.setFont(juce::Font(juce::FontOptions(scriptTypeface).withHeight(innerR * 0.22f)).boldened());
-    else
-        g.setFont(juce::Font(juce::FontOptions(innerR * 0.21f).withStyle("Bold")));
-
-    g.drawText(scaleText, static_cast<int>(cx - innerR + 8.0f), static_cast<int>(cy + innerR * 0.08f),
-               static_cast<int>(innerR * 2.0f - 16.0f), static_cast<int>(innerR * 0.30f),
+    const float keyFontSz = std::max(12.0f, arcR * 0.25f);
+    g.setColour(displayRoot >= 0 && isPoweredOn ? juce::Colour(0xfff5f8ff) : juce::Colour(0xff9aa8c4));
+    g.setFont(juce::Font(juce::FontOptions(keyFontSz).withStyle("Bold")));
+    g.drawText(keyLine,
+               static_cast<int>(cx - arcR * 0.78f),
+               static_cast<int>(cy - arcR * 0.76f),
+               static_cast<int>(arcR * 1.56f),
+               static_cast<int>(arcR * 0.34f),
                juce::Justification::centred, true);
 
     if (displayRoot >= 0 && isPoweredOn)
@@ -1149,10 +1118,13 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
                                             ? ("ROOT: " + DetectorParameters::getNoteNames()[displayParentRoot]
                                                + " " + scaleTypeToString(displayParentScale).toUpperCase())
                                             : "ROOT: LISTENING...";
-        g.setColour(juce::Colour(0xffa4a4a4));
-        g.setFont(juce::Font(juce::FontOptions(std::max(9.0f, innerR * 0.16f)).withStyle("Bold")));
-        g.drawText(rootScaleStr, static_cast<int>(cx - innerR + 10.0f), static_cast<int>(cy + innerR * 0.40f),
-                   static_cast<int>(innerR * 2.0f - 20.0f), static_cast<int>(innerR * 0.24f),
+        g.setColour(keyAccent.interpolatedWith(juce::Colours::white, 0.35f));
+        g.setFont(juce::Font(juce::FontOptions(std::max(9.5f, arcR * 0.16f)).withStyle("Bold")));
+        g.drawText(rootScaleStr,
+                   static_cast<int>(cx - arcR * 0.78f),
+                   static_cast<int>(cy + arcR * 0.42f),
+                   static_cast<int>(arcR * 1.56f),
+                   static_cast<int>(arcR * 0.28f),
                    juce::Justification::centred, true);
     }
 }
@@ -1830,12 +1802,10 @@ void DetectorAudioProcessorEditor::resized()
     pianoLeft.setBounds(centerKeyTriggerBtn.getX() - ringGap - symW, pianoY, symW, pianoH);
     pianoRight.setBounds(rightPianoX, pianoY, symW, pianoH);
 
-    // Power button placed next to the centered Detector script logo
-    const int sW = static_cast<int>(164.0f * s);
-    const int sH = static_cast<int>(40.0f * s);
-    const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(26.0f * s);
-    const int logoY = (arcBotY + deckTopY - sH) / 2;
-    powerBtn.setBounds(w / 2 + sW / 2 + static_cast<int>(16.0f * s), logoY + sH / 2 - 14, 28, 28);
+    // Power button centered cleanly beneath the split-arc Detector ring
+    const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(20.0f * s);
+    const int powerY = (arcBotY + deckTopY - 28) / 2;
+    powerBtn.setBounds(w / 2 - 14, powerY, 28, 28);
     powerBtn.setAlpha(0.0f);
 
     // Popovers
