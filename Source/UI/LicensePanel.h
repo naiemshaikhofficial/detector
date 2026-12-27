@@ -105,7 +105,7 @@ private:
     // Window controls
     juce::TextButton closeButton;
     juce::TextButton continueButton { "Done" };
-    juce::TextButton claimFreeButton { "Claim Free" };
+    juce::TextButton claimFreeButton { "Buy ($4.99)" };
     juce::TextButton deactivateButton { "Deactivate" };
     juce::TextButton supportButton { "Support" };
 

@@ -261,6 +261,16 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     {
         pk.onNotePressed = [this](int midiNote)
         {
+            if (!audioProcessor.isUnlockedAndVerified())
+            {
+                if (licenseOverlay != nullptr)
+                {
+                    licenseOverlay->refreshState();
+                    licenseOverlay->setVisible(true);
+                    licenseOverlay->toFront(true);
+                }
+                return;
+            }
             if (isPoweredOn)
             {
                 audioProcessor.auditionNoteOn(midiNote);
@@ -297,6 +307,12 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
         repaint();
     });
     addChildComponent(*licenseOverlay);
+    if (!audioProcessor.isUnlockedAndVerified())
+    {
+        licenseOverlay->refreshState();
+        licenseOverlay->setVisible(true);
+        licenseOverlay->toFront(true);
+    }
 
     lastSeenGeneration = audioProcessor.getTelemetry().resultGeneration.load(std::memory_order_relaxed);
 
@@ -715,7 +731,7 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             g.drawText("Search", searchBtn.getBounds(), juce::Justification::centred, false);
         }
 
-        const bool isLic = detector::licensing::LicenseClient::getInstance().isLicenseValid();
+        const bool isLic = audioProcessor.isUnlockedAndVerified();
         const int lcW = static_cast<int>(64.0f * s);
         const int lcX = srX - lcW - 8;
         licenseBtn.setBounds(lcX, dmY, lcW, dmH);
@@ -1055,8 +1071,10 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
     }
 
     // 3. Colorful Detected Scale Readout directly above the Power Button (no ROOT text)
-    juce::String scaleLine = isPoweredOn ? (isAudioActive ? "LISTENING..." : "READY") : "BYPASSED";
-    if (displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
+    const bool unlocked = audioProcessor.isUnlockedAndVerified();
+    juce::String scaleLine = !unlocked ? "LOCKED - ACTIVATE"
+                                       : (isPoweredOn ? (isAudioActive ? "LISTENING..." : "READY") : "BYPASSED");
+    if (unlocked && displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
         scaleLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
 
     const int pbTop = powerBtn.getY();
@@ -1066,8 +1084,12 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
     const auto labelRect = juce::Rectangle<float>(cx - labelW * 0.5f, static_cast<float>(labelY),
                                                   static_cast<float>(labelW), static_cast<float>(labelH));
 
-    g.setFont(juce::Font(juce::FontOptions(17.0f * s).withStyle("Bold")));
-    if (displayRoot >= 0 && isPoweredOn)
+    g.setFont(juce::Font(juce::FontOptions((unlocked ? 17.0f : 14.0f) * s).withStyle("Bold")));
+    if (!unlocked)
+    {
+        g.setColour(juce::Colour(0xffff4d9d));
+    }
+    else if (displayRoot >= 0 && isPoweredOn)
     {
         juce::ColourGradient scaleGrad(juce::Colour(0xff00f0ff), labelRect.getX(), labelRect.getCentreY(),
                                        juce::Colour(0xffff2ed1), labelRect.getRight(), labelRect.getCentreY(), false);
@@ -1802,6 +1824,17 @@ void DetectorAudioProcessorEditor::filesDropped(const juce::StringArray& files, 
 {
     isFileDragHover = false;
     repaint();
+
+    if (!audioProcessor.isUnlockedAndVerified())
+    {
+        if (licenseOverlay != nullptr)
+        {
+            licenseOverlay->refreshState();
+            licenseOverlay->setVisible(true);
+            licenseOverlay->toFront(true);
+        }
+        return;
+    }
 
     for (const auto& path : files)
     {

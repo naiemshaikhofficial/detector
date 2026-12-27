@@ -50,7 +50,21 @@ juce_add_binary_data(DetectorResources
         Resources/DetectorScriptFont.ttf
 )
 
-# DETECTOR Plugin Target (VST3 and Standalone)
+# DETECTOR Plugin Target (VST3, Standalone; AU on macOS; AAX/VST2 when external SDKs are provided)
+if(APPLE)
+    set(DETECTOR_FORMATS VST3 AU Standalone)
+else()
+    set(DETECTOR_FORMATS VST3 Standalone)
+endif()
+if(DEFINED AAX_SDK_PATH AND EXISTS "${AAX_SDK_PATH}")
+    juce_set_aax_sdk_path("${AAX_SDK_PATH}")
+    list(APPEND DETECTOR_FORMATS AAX)
+endif()
+if(DEFINED VST2_SDK_PATH AND EXISTS "${VST2_SDK_PATH}")
+    juce_set_vst2_sdk_path("${VST2_SDK_PATH}")
+    list(APPEND DETECTOR_FORMATS VST)
+endif()
+
 juce_add_plugin(Detector
     COMPANY_NAME "Producer Toy"
     BUNDLE_ID "com.ProducerToy.Detector"
@@ -62,7 +76,7 @@ juce_add_plugin(Detector
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE PrTy
     PLUGIN_CODE Dtct
-    FORMATS VST3 Standalone
+    FORMATS ${DETECTOR_FORMATS}
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
     PRODUCT_NAME "DETECTOR"

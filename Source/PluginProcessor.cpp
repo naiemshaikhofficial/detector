@@ -120,6 +120,20 @@ void DetectorAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         return;
     }
 
+    // Multi-layer anti-bypass license & binary integrity gate
+    if (!isUnlockedAndVerified())
+    {
+        telemetry.isAudioActive.store(false, std::memory_order_relaxed);
+        telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
+        telemetry.detectedRootNote.store(-1, std::memory_order_relaxed);
+        telemetry.chordCount.store(0, std::memory_order_relaxed);
+        telemetry.inputRmsDbL.store(-60.0f, std::memory_order_relaxed);
+        telemetry.inputRmsDbR.store(-60.0f, std::memory_order_relaxed);
+        for (auto& v : synthVoices)
+            v.active = false;
+        return;
+    }
+
     // 1. Process incoming MIDI (Live MIDI Key/Chord Detection + Scale White Keys + Bind + Voice Leading)
     const bool bindActive      = (params.bindToKeyboard != nullptr && params.bindToKeyboard->load(std::memory_order_relaxed) > 0.5f);
     const bool whiteKeysActive = (params.scaleWhiteKeys != nullptr && params.scaleWhiteKeys->load(std::memory_order_relaxed) > 0.5f);
@@ -480,8 +494,29 @@ void DetectorAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     keyEngine.pushAudioSamples(monoScratch.data(), numSamples);
 }
 
+bool DetectorAudioProcessor::isUnlockedAndVerified() const noexcept
+{
+    const auto& lic = detector::licensing::LicenseClient::getInstance();
+    const uint64_t proof = lic.getEntitlementProof();
+    const auto& sec = detector::security::SecurityEngine::getInstance();
+    return lic.isLicenseValid()
+        && detector::licensing::LicenseClient::verifyEntitlementProofStatic(proof)
+        && detector::licensing::LicenseClient::computeEntitlementMultiplier(proof) > 0.5f
+        && !sec.isEnvironmentCompromised()
+        && sec.getDspIntegrityFactor() > 0.9f;
+}
+
+void DetectorAudioProcessor::triggerManualAnalysis() noexcept
+{
+    if (!isUnlockedAndVerified())
+        return;
+    keyEngine.triggerManualAnalysis();
+}
+
 void DetectorAudioProcessor::auditionNoteOn(int midiNote) noexcept
 {
+    if (!isUnlockedAndVerified())
+        return;
     const auto scope = auditionFifo.write(1);
     if (scope.blockSize1 > 0)
         auditionQueue[static_cast<size_t>(scope.startIndex1)] = { midiNote, true };
@@ -496,6 +531,8 @@ void DetectorAudioProcessor::auditionNoteOff(int midiNote) noexcept
 
 void DetectorAudioProcessor::auditionChord(int rootPc, int quality, int bassPc) noexcept
 {
+    if (!isUnlockedAndVerified())
+        return;
     std::array<int, 5> iv {};
     const int count = getChordIntervals(quality, iv);
     const int base = 60 + (rootPc % 12);
@@ -512,6 +549,8 @@ void DetectorAudioProcessor::auditionChord(int rootPc, int quality, int bassPc) 
 
 void DetectorAudioProcessor::triggerOnScreenNoteDetection(int midiNote) noexcept
 {
+    if (!isUnlockedAndVerified())
+        return;
     if (midiNote < 0 || midiNote > 127)
         return;
 
@@ -533,6 +572,8 @@ void DetectorAudioProcessor::triggerOnScreenNoteDetection(int midiNote) noexcept
 
 void DetectorAudioProcessor::applySelectedScale(int rootNote, int scaleType) noexcept
 {
+    if (!isUnlockedAndVerified())
+        return;
     if (rootNote < 0 || rootNote >= 12)
         return;
 

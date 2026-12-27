@@ -46,7 +46,8 @@ public:
     DetectorTelemetry& getTelemetry() noexcept { return telemetry; }
     KeyDetectorEngine& getKeyEngine() noexcept { return keyEngine; }
 
-    void triggerManualAnalysis() noexcept { keyEngine.triggerManualAnalysis(); }
+    void triggerManualAnalysis() noexcept;
+    bool isUnlockedAndVerified() const noexcept;
     void auditionNoteOn(int midiNote) noexcept;
     void auditionNoteOff(int midiNote) noexcept;
     void auditionChord(int rootPc, int quality, int bassPc = -1) noexcept;

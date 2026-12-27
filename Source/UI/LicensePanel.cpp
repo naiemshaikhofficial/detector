@@ -43,7 +43,7 @@ LicensePanel::LicensePanel(std::function<void()> onCloseCallback)
             onClose();
     };
 
-    // Claim Free button (Opens product page for 100% free license)
+    // Buy License ($4.99) button (Opens https://producertoy.com/product/detector)
     addAndMakeVisible(claimFreeButton);
     claimFreeButton.setLookAndFeel(&buttonLnF);
     claimFreeButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffffffff));
@@ -687,7 +687,7 @@ void LicensePanel::resized()
 
         // Footer buttons
         auto bArea = juce::Rectangle<int>(contentX, bottomBarY, contentW, 28);
-        claimFreeButton.setBounds(bArea.removeFromLeft(120));
+        claimFreeButton.setBounds(bArea.removeFromLeft(136));
         bArea.removeFromLeft(10);
         supportButton.setBounds(bArea.removeFromLeft(90));
     }
