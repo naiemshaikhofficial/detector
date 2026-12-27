@@ -123,6 +123,11 @@ target_include_directories(Detector
         Source/UI
 )
 
+option(DETECTOR_LOCAL_DEV_UNLOCK "Local developer test unlock (OFF for commercial builds)" OFF)
+if(DETECTOR_LOCAL_DEV_UNLOCK)
+    target_compile_definitions(Detector PRIVATE DETECTOR_LOCAL_DEV_UNLOCK=1)
+endif()
+
 target_compile_definitions(Detector
     PUBLIC
         JUCE_WEB_BROWSER=0

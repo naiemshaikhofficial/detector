@@ -217,7 +217,7 @@ namespace detector::licensing
 
     juce::File LicenseClient::getLicenseFile()
     {
-        return getLicenseDirectory().getChildFile("width.ptlic");
+        return getLicenseDirectory().getChildFile("detector.ptlic");
     }
 
     juce::String LicenseClient::getHardwareDeviceName() const

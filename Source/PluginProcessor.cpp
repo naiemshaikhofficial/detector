@@ -496,6 +496,9 @@ void DetectorAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
 bool DetectorAudioProcessor::isUnlockedAndVerified() const noexcept
 {
+#if defined(DETECTOR_LOCAL_DEV_UNLOCK) && (DETECTOR_LOCAL_DEV_UNLOCK == 1)
+    return true;
+#else
     const auto& lic = detector::licensing::LicenseClient::getInstance();
     const uint64_t proof = lic.getEntitlementProof();
     const auto& sec = detector::security::SecurityEngine::getInstance();
@@ -504,6 +507,7 @@ bool DetectorAudioProcessor::isUnlockedAndVerified() const noexcept
         && detector::licensing::LicenseClient::computeEntitlementMultiplier(proof) > 0.5f
         && !sec.isEnvironmentCompromised()
         && sec.getDspIntegrityFactor() > 0.9f;
+#endif
 }
 
 void DetectorAudioProcessor::triggerManualAnalysis() noexcept
