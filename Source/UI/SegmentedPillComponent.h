@@ -84,9 +84,13 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(0xff0b0c12));
+        g.setColour(juce::Colour(0xff07080b));
         g.fillRoundedRectangle(bounds, bounds.getHeight() * 0.5f);
-        g.setColour(juce::Colour(0xff232736));
+        juce::ColourGradient pillBorder(juce::Colour(0x9900f0ff), bounds.getX(), bounds.getCentreY(),
+                                        juce::Colour(0x99ff2ed1), bounds.getRight(), bounds.getCentreY(), false);
+        pillBorder.addColour(0.35, juce::Colour(0x992d7eff));
+        pillBorder.addColour(0.70, juce::Colour(0x998b3dff));
+        g.setGradientFill(pillBorder);
         g.drawRoundedRectangle(bounds, bounds.getHeight() * 0.5f, 1.0f);
     }
 

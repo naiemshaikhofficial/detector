@@ -140,13 +140,18 @@ void DetectorLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height,
     const float corner = 7.0f;
 
     juce::ColourGradient bgGrad(
-        isButtonDown ? juce::Colour(0xff1b1d24) : juce::Colour(0xff15171d), 0.0f, 0.0f,
-        juce::Colour(0xff0d0e12), 0.0f, static_cast<float>(height), false);
+        isButtonDown ? juce::Colour(0xff111218) : juce::Colour(0xff090a0e), 0.0f, 0.0f,
+        juce::Colour(0xff050608), 0.0f, static_cast<float>(height), false);
     g.setGradientFill(bgGrad);
     g.fillRoundedRectangle(bounds, corner);
 
-    g.setColour(box.hasKeyboardFocus(true) ? accentSilver : panelBorder);
-    g.drawRoundedRectangle(bounds, corner, 1.1f);
+    const float bAlpha = box.hasKeyboardFocus(true) ? 1.0f : 0.65f;
+    juce::ColourGradient cbBorder(juce::Colour(0xff00f0ff).withAlpha(bAlpha), bounds.getX(), bounds.getCentreY(),
+                                  juce::Colour(0xffff2ed1).withAlpha(bAlpha), bounds.getRight(), bounds.getCentreY(), false);
+    cbBorder.addColour(0.35, juce::Colour(0xff2d7eff).withAlpha(bAlpha));
+    cbBorder.addColour(0.70, juce::Colour(0xff8b3dff).withAlpha(bAlpha));
+    g.setGradientFill(cbBorder);
+    g.drawRoundedRectangle(bounds, corner, 1.0f);
 
     // Subtle top bevel highlight
     g.setColour(juce::Colour(0x18ffffff));

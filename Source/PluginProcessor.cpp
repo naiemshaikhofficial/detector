@@ -19,10 +19,35 @@ DetectorAudioProcessor::DetectorAudioProcessor()
     syncEngineConfig();
     detector::licensing::LicenseClient::getInstance().initialize();
     detector::security::SecurityEngine::getInstance().startSecurityMonitor();
+
+    if (wrapperType == wrapperType_Standalone)
+    {
+        loopbackCapture.startCapture([this](const float* mono, int numSamples, float rmsDbL, float rmsDbR, double sr)
+        {
+            if (!isUnlockedAndVerified())
+                return;
+            if (params.powerEnabled != nullptr && params.powerEnabled->load(std::memory_order_relaxed) < 0.5f)
+                return;
+
+            if (std::abs(lastLoopbackSr.load(std::memory_order_relaxed) - sr) > 1.0)
+            {
+                lastLoopbackSr.store(sr, std::memory_order_relaxed);
+                keyEngine.prepare(sr, 2048);
+            }
+
+            syncEngineConfig();
+            telemetry.inputRmsDbL.store(rmsDbL, std::memory_order_relaxed);
+            telemetry.inputRmsDbR.store(rmsDbR, std::memory_order_relaxed);
+            telemetry.inputPeakDb.store(std::max(rmsDbL, rmsDbR), std::memory_order_relaxed);
+            telemetry.isAudioActive.store(true, std::memory_order_relaxed);
+            keyEngine.pushAudioSamples(mono, numSamples);
+        });
+    }
 }
 
 DetectorAudioProcessor::~DetectorAudioProcessor()
 {
+    loopbackCapture.stopCapture();
     detector::security::SecurityEngine::getInstance().stopSecurityMonitor();
 }
 
@@ -484,14 +509,17 @@ void DetectorAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     const float pkDb   = juce::Decibels::gainToDecibels(blockPeak, -60.0f);
     const float pkHold = juce::Decibels::gainToDecibels(peakHoldLinear, -60.0f);
 
-    telemetry.inputRmsDbL.store(rmsDbL, std::memory_order_relaxed);
-    telemetry.inputRmsDbR.store(rmsDbR, std::memory_order_relaxed);
-    telemetry.inputPeakDb.store(pkDb, std::memory_order_relaxed);
-    telemetry.inputPeakHoldDb.store(pkHold, std::memory_order_relaxed);
-    telemetry.isStereo.store(hasRight && (diffSq > 1e-9), std::memory_order_relaxed);
-    telemetry.isAudioActive.store(std::max(rmsDbL, rmsDbR) > -56.0f, std::memory_order_relaxed);
-
-    keyEngine.pushAudioSamples(monoScratch.data(), numSamples);
+    const bool hasDawInput = (std::max(rmsDbL, rmsDbR) > -56.0f);
+    if (wrapperType != wrapperType_Standalone || hasDawInput)
+    {
+        telemetry.inputRmsDbL.store(rmsDbL, std::memory_order_relaxed);
+        telemetry.inputRmsDbR.store(rmsDbR, std::memory_order_relaxed);
+        telemetry.inputPeakDb.store(pkDb, std::memory_order_relaxed);
+        telemetry.inputPeakHoldDb.store(pkHold, std::memory_order_relaxed);
+        telemetry.isStereo.store(hasRight && (diffSq > 1e-9), std::memory_order_relaxed);
+        telemetry.isAudioActive.store(hasDawInput, std::memory_order_relaxed);
+        keyEngine.pushAudioSamples(monoScratch.data(), numSamples);
+    }
 }
 
 bool DetectorAudioProcessor::isUnlockedAndVerified() const noexcept

@@ -4,6 +4,7 @@
 #include "Parameters/DetectorParameters.h"
 #include "DSP/DetectorTelemetry.h"
 #include "DSP/KeyDetectorEngine.h"
+#include "DSP/WasapiLoopbackCapture.h"
 #include <atomic>
 #include <vector>
 
@@ -118,6 +119,9 @@ private:
     std::array<std::array<int, 5>, 128> mappedNotesOut {};
     std::array<uint8_t, 128> mappedNotesCount {};
     float voiceLeadCentroid { 64.0f };
+
+    WasapiLoopbackCapture loopbackCapture;
+    std::atomic<double> lastLoopbackSr { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DetectorAudioProcessor)
 };

@@ -487,12 +487,17 @@ private:
             g.fillRoundedRectangle(b, 12.0f);
 
             const auto card = b.reduced(12.0f);
-            juce::ColourGradient grad(juce::Colour(0xff171922), card.getX(), card.getY(),
-                                      juce::Colour(0xff0d0e13), card.getX(), card.getBottom(), false);
+            juce::ColourGradient grad(juce::Colour(0xff0b0c10), card.getX(), card.getY(),
+                                      juce::Colour(0xff050608), card.getX(), card.getBottom(), false);
             g.setGradientFill(grad);
             g.fillRoundedRectangle(card, 12.0f);
-            g.setColour(juce::Colour(0xff303442));
-            g.drawRoundedRectangle(card, 12.0f, 1.2f);
+
+            juce::ColourGradient borderGrad(juce::Colour(0xff00f0ff), card.getX(), card.getY(),
+                                            juce::Colour(0xffff2ed1), card.getRight(), card.getBottom(), false);
+            borderGrad.addColour(0.35, juce::Colour(0xff2d7eff));
+            borderGrad.addColour(0.70, juce::Colour(0xff8b3dff));
+            g.setGradientFill(borderGrad);
+            g.drawRoundedRectangle(card, 12.0f, 1.3f);
 
             g.setColour(juce::Colour(0xffffffff));
             g.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));

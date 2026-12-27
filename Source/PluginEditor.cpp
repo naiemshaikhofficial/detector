@@ -106,13 +106,7 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     addAndMakeVisible(infoBtn);
 
     lockBtn.setButtonText("");
-    lockBtn.setTooltip("Lock Current Root Scale");
-    lockBtn.onClick = [this]()
-    {
-        isRootLocked = !isRootLocked;
-        repaint();
-    };
-    addAndMakeVisible(lockBtn);
+    lockBtn.setVisible(false);
 
     historyBtn.setButtonText("");
     historyBtn.setTooltip("Key History");
@@ -542,10 +536,12 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         g.setGradientFill(hdrGrad);
         g.fillPath(hdrPlate);
 
-        g.setColour(juce::Colour(0xff030304));
-        g.strokePath(hdrSeam, juce::PathStrokeType(2.4f));
-        g.setColour(juce::Colour(0x2cffffff));
-        g.strokePath(hdrSeam, juce::PathStrokeType(1.0f));
+        juce::ColourGradient seamGrad(juce::Colour(0xc800f0ff), railW + 1.0f, hdrY,
+                                      juce::Colour(0xc8ff2ed1), w - railW - 1.0f, hdrY, false);
+        seamGrad.addColour(0.35, juce::Colour(0xc82d7eff));
+        seamGrad.addColour(0.70, juce::Colour(0xc88b3dff));
+        g.setGradientFill(seamGrad);
+        g.strokePath(hdrSeam, juce::PathStrokeType(1.3f));
     }
 
     {
@@ -581,10 +577,12 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         g.setGradientFill(deckGrad);
         g.fillPath(deckPath);
 
-        g.setColour(juce::Colour(0xff030304));
-        g.strokePath(seam, juce::PathStrokeType(2.4f));
-        g.setColour(juce::Colour(0x2cffffff));
-        g.strokePath(seam, juce::PathStrokeType(1.0f));
+        juce::ColourGradient deckSeamGrad(juce::Colour(0xd000f0ff), railW + 1.0f, deckY,
+                                          juce::Colour(0xd0ff2ed1), w - railW - 1.0f, deckY, false);
+        deckSeamGrad.addColour(0.35, juce::Colour(0xd02d7eff));
+        deckSeamGrad.addColour(0.70, juce::Colour(0xd08b3dff));
+        g.setGradientFill(deckSeamGrad);
+        g.strokePath(seam, juce::PathStrokeType(1.4f));
     }
 
     g.setOpacity(1.0f);
@@ -671,16 +669,26 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         drawLiquidRailMeter(w - railW, smoothedLevelR, 1.8f);
     }
 
-    // Top-Right Header Controls: Sound Pill + 5ths Pill + DRAG MIDI Pill + Lock + Info (i)
+    // Top-Right Header Controls: ACTIVATE/PRO + Search + Sound + 5ths + DRAG MIDI + Info (i)
     {
         const int cCount = std::min(6, audioProcessor.getTelemetry().chordCount.load(std::memory_order_relaxed));
         const bool hasChords = (cCount > 0);
         const int dmW = static_cast<int>(92.0f * s);
         const int dmH = static_cast<int>(22.0f * s);
-        const int dmX = lockBtn.getX() - dmW - 10;
-        const int dmY = lockBtn.getY() + (lockBtn.getHeight() - dmH) / 2;
+        const int dmX = infoBtn.getX() - dmW - 12;
+        const int dmY = infoBtn.getY() + (infoBtn.getHeight() - dmH) / 2;
         dragMidiBounds = juce::Rectangle<int>(dmX, dmY, dmW, dmH);
         const auto df = dragMidiBounds.toFloat();
+
+        auto drawThemeBorder = [&](const juce::Rectangle<float>& r, float corner, float alpha = 0.72f)
+        {
+            juce::ColourGradient bGrad(juce::Colour(0xff00f0ff).withAlpha(alpha), r.getX(), r.getCentreY(),
+                                       juce::Colour(0xffff2ed1).withAlpha(alpha), r.getRight(), r.getCentreY(), false);
+            bGrad.addColour(0.35, juce::Colour(0xff2d7eff).withAlpha(alpha));
+            bGrad.addColour(0.70, juce::Colour(0xff8b3dff).withAlpha(alpha));
+            g.setGradientFill(bGrad);
+            g.drawRoundedRectangle(r, corner, 1.0f);
+        };
 
         const int fW = static_cast<int>(48.0f * s);
         const int fX = dmX - fW - 8;
@@ -689,11 +697,10 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         {
             const auto ff = fifthsBtn.getBounds().toFloat();
             const bool fOpen = fifthsOverlay.isVisible();
-            g.setColour(fOpen ? juce::Colour(0x2872d5e8) : juce::Colour(0xff0d0d0d));
+            g.setColour(fOpen ? juce::Colour(0xff14161f) : juce::Colour(0xff07080b));
             g.fillRoundedRectangle(ff, 5.0f);
-            g.setColour(fOpen ? juce::Colour(0xff72d5e8) : juce::Colour(0x28eeeeee));
-            g.drawRoundedRectangle(ff, 5.0f, 1.0f);
-            g.setColour(fOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+            drawThemeBorder(ff, 5.0f, fOpen ? 1.0f : 0.65f);
+            g.setColour(fOpen ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c6d6));
             g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
             g.drawText("5ths", fifthsBtn.getBounds(), juce::Justification::centred, false);
         }
@@ -706,11 +713,10 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         soundBtn.setAlpha(0.0f);
         {
             const auto sf = soundBtn.getBounds().toFloat();
-            g.setColour(juce::Colour(0xff0d0d0d));
+            g.setColour(juce::Colour(0xff07080b));
             g.fillRoundedRectangle(sf, 5.0f);
-            g.setColour(juce::Colour(0x28eeeeee));
-            g.drawRoundedRectangle(sf, 5.0f, 1.0f);
-            g.setColour(juce::Colour(0xffb4b8c4));
+            drawThemeBorder(sf, 5.0f, 0.65f);
+            g.setColour(juce::Colour(0xffc8cedc));
             g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
             g.drawText(sndName, soundBtn.getBounds(), juce::Justification::centred, false);
         }
@@ -722,11 +728,10 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         {
             const auto srf = searchBtn.getBounds().toFloat();
             const bool srOpen = searchOverlay.isVisible();
-            g.setColour(srOpen ? juce::Colour(0x282ef2ff) : juce::Colour(0xff0d0d0d));
+            g.setColour(srOpen ? juce::Colour(0xff14161f) : juce::Colour(0xff07080b));
             g.fillRoundedRectangle(srf, 5.0f);
-            g.setColour(srOpen ? juce::Colour(0xff2ef2ff) : juce::Colour(0x28eeeeee));
-            g.drawRoundedRectangle(srf, 5.0f, 1.0f);
-            g.setColour(srOpen ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+            drawThemeBorder(srf, 5.0f, srOpen ? 1.0f : 0.65f);
+            g.setColour(srOpen ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c6d6));
             g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
             g.drawText("Search", searchBtn.getBounds(), juce::Justification::centred, false);
         }
@@ -738,21 +743,19 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         licenseBtn.setAlpha(0.0f);
         {
             const auto lcf = licenseBtn.getBounds().toFloat();
-            g.setColour(isLic ? juce::Colour(0x1838f5b2) : juce::Colour(0x1ecbd0dc));
+            g.setColour(juce::Colour(0xff07080b));
             g.fillRoundedRectangle(lcf, 5.0f);
-            g.setColour(isLic ? juce::Colour(0x6638f5b2) : juce::Colour(0x55cbd0dc));
-            g.drawRoundedRectangle(lcf, 5.0f, 1.0f);
-            g.setColour(isLic ? juce::Colour(0xff38f5b2) : juce::Colour(0xffe4e8f2));
+            drawThemeBorder(lcf, 5.0f, isLic ? 0.90f : 0.78f);
+            g.setColour(isLic ? juce::Colour(0xff00f0ff) : juce::Colour(0xffe4e8f2));
             g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
             g.drawText(isLic ? "PRO" : "ACTIVATE", licenseBtn.getBounds(), juce::Justification::centred, false);
         }
 
-        g.setColour(hasChords ? juce::Colour(0x1ecbd0dc) : juce::Colour(0xff0e0e0e));
+        g.setColour(juce::Colour(0xff07080b));
         g.fillRoundedRectangle(df, 5.0f);
-        g.setColour(hasChords ? juce::Colour(0x68cbd0dc) : juce::Colour(0x28eeeeee));
-        g.drawRoundedRectangle(df, 5.0f, 1.0f);
+        drawThemeBorder(df, 5.0f, hasChords ? 0.95f : 0.60f);
 
-        const juce::Colour dmCol = hasChords ? juce::Colour(0xffe4e8f2) : juce::Colour(0xff8e94a6);
+        const juce::Colour dmCol = hasChords ? juce::Colour(0xfff0f4ff) : juce::Colour(0xff9aa0b0);
         g.setColour(dmCol);
         for (int row = 0; row < 2; ++row)
             for (int col = 0; col < 2; ++col)
@@ -761,23 +764,14 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
         g.drawText("DRAG MIDI", dragMidiBounds.withTrimmedLeft(14), juce::Justification::centred, false);
     }
     {
-        const auto lb = lockBtn.getBounds().toFloat();
-        const float lcx = lb.getCentreX(), lcy = lb.getCentreY();
-        const juce::Colour lCol = isRootLocked ? juce::Colour(0xff72d5e8)
-                                               : (lockBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
-        g.setColour(lCol);
-        juce::Path shackle;
-        shackle.addCentredArc(lcx, lcy - 2.0f, 3.2f, 3.4f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
-        if (!isRootLocked)
-            shackle.applyTransform(juce::AffineTransform::translation(0.0f, -1.2f));
-        g.strokePath(shackle, juce::PathStrokeType(1.3f));
-        g.fillRoundedRectangle(lcx - 4.2f, lcy - 1.5f, 8.4f, 6.8f, 1.5f);
-    }
-    {
         const auto ib = infoBtn.getBounds().toFloat();
         const float ix = ib.getCentreX(), iy = ib.getCentreY();
-        g.setColour(infoBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+        juce::ColourGradient iGrad(juce::Colour(0xff00f0ff), ix - 7.5f, iy,
+                                   juce::Colour(0xffff2ed1), ix + 7.5f, iy, false);
+        iGrad.addColour(0.5, juce::Colour(0xff8b3dff));
+        g.setGradientFill(iGrad);
         g.drawEllipse(ix - 7.5f, iy - 7.5f, 15.0f, 15.0f, 1.3f);
+        g.setColour(infoBtn.isMouseOver() ? juce::Colour(0xffffffff) : juce::Colour(0xffd0d6e4));
         g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
         g.drawText("i", ib, juce::Justification::centred, false);
     }
@@ -1110,10 +1104,16 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
         return;
 
     const auto b = scaleBarBounds.toFloat();
-    g.setColour(juce::Colour(0xff0b0b0b));
+    g.setColour(juce::Colour(0xff07080b));
     g.fillRoundedRectangle(b, 7.0f);
-    g.setColour(juce::Colour(0x3ceeeeee));
-    g.drawRoundedRectangle(b, 7.0f, 1.0f);
+    {
+        juce::ColourGradient sbGrad(juce::Colour(0x9900f0ff), b.getX(), b.getCentreY(),
+                                    juce::Colour(0x99ff2ed1), b.getRight(), b.getCentreY(), false);
+        sbGrad.addColour(0.35, juce::Colour(0x992d7eff));
+        sbGrad.addColour(0.70, juce::Colour(0x998b3dff));
+        g.setGradientFill(sbGrad);
+        g.drawRoundedRectangle(b, 7.0f, 1.0f);
+    }
 
     if (displayRoot < 0 || displayRoot >= 12)
     {
@@ -1715,11 +1715,10 @@ void DetectorAudioProcessorEditor::resized()
 
     const int sidePad = static_cast<int>(18.0f * s) + 14;
 
-    // Top-right Lock & Info (i) (DRAG MIDI sits right to the left of Lock)
+    // Top-right Info (i) (Lock removed per design; DRAG MIDI sits to the left of Info)
     infoBtn.setBounds(w - sidePad - 24, 13, 24, 24);
     infoBtn.setAlpha(0.0f);
-    lockBtn.setBounds(w - sidePad - 54, 13, 24, 24);
-    lockBtn.setAlpha(0.0f);
+    lockBtn.setBounds(0, 0, 0, 0);
 
     // Bottom strip (History on left, Settings + v1.0.0 on right)
     const int botY = h - 42;
