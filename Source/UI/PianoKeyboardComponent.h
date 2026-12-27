@@ -196,51 +196,35 @@ public:
                 whiteW - 4.0f,
                 whiteH - (isDisabled ? 6.0f : 3.0f));
 
-            // Under-key ambient stage reflection when live/hovered
-            if (live > 0.15f)
-            {
-                const auto refl = juce::Rectangle<float>(rect.getX() - 2.0f, rect.getBottom() + 1.0f, rect.getWidth() + 4.0f, 6.0f);
-                g.setColour(softCol.withAlpha(0.32f * live));
-                g.fillEllipse(refl);
-
-                // Rising Soft-Aurora Light Trail above the active key
-                const auto trail = juce::Rectangle<float>(rect.getX() + 3.0f, rect.getY() - 10.0f * live, rect.getWidth() - 6.0f, 10.0f * live + 2.0f);
-                juce::ColourGradient trailGrad(softCol.withAlpha(0.0f), trail.getCentreX(), trail.getY(),
-                                               softCol.withAlpha(0.52f * live), trail.getCentreX(), trail.getBottom(), false);
-                g.setGradientFill(trailGrad);
-                g.fillRoundedRectangle(trail, 2.0f);
-            }
-
             if (!isDisabled)
             {
-                const float shadowOff = 3.5f - pressSink * 0.7f;
-                g.setColour(juce::Colour(0xa0000000));
-                g.fillRoundedRectangle(rect.translated(0.0f, shadowOff), 4.5f);
+                const float shadowOff = 3.0f - pressSink * 0.6f;
+                g.setColour(juce::Colour(0x90000000));
+                g.fillRoundedRectangle(rect.translated(0.0f, shadowOff), 4.0f);
             }
 
             if (live > 0.18f)
             {
-                const juce::Colour hiCol = isRoot ? juce::Colour(0xffffffff)
-                                                  : softCol.interpolatedWith(juce::Colour(0xffffffff), 0.42f * live);
+                const juce::Colour hiCol = isRoot ? softCol.interpolatedWith(juce::Colour(0xffffffff), 0.35f)
+                                                  : softCol.interpolatedWith(juce::Colour(0xffffffff), 0.18f * live);
                 juce::ColourGradient grad(hiCol, rect.getCentreX(), rect.getY(),
-                                          softCol.interpolatedWith(juce::Colour(0xff2a2d3a), 0.20f * (1.0f - live)),
-                                          rect.getCentreX(), rect.getBottom(), false);
+                                          softCol.darker(0.32f), rect.getCentreX(), rect.getBottom(), false);
                 g.setGradientFill(grad);
-                g.fillRoundedRectangle(rect, 4.5f);
+                g.fillRoundedRectangle(rect, 4.0f);
 
-                // 3D front thickness lip
-                g.setColour(softCol.darker(0.45f).withAlpha(0.85f));
-                g.fillRoundedRectangle(rect.getX(), rect.getBottom() - 3.5f, rect.getWidth(), 3.5f, 3.0f);
+                // Subtle 3D front lip
+                g.setColour(softCol.darker(0.55f).withAlpha(0.90f));
+                g.fillRoundedRectangle(rect.getX(), rect.getBottom() - 3.0f, rect.getWidth(), 3.0f, 2.5f);
 
-                // Top specular glass sheen
-                g.setColour(juce::Colour(0x66ffffff));
-                g.fillRect(rect.getX() + 3.0f, rect.getY() + 0.8f, rect.getWidth() - 6.0f, 1.2f);
+                // Crisp top specular edge
+                g.setColour(juce::Colour(0x38ffffff));
+                g.fillRect(rect.getX() + 3.0f, rect.getY() + 0.8f, rect.getWidth() - 6.0f, 1.0f);
 
                 // Out-of-Scale / Borrowed Note Radar dot when an out-of-scale note sounds live
                 if (hasActiveScale && !isRoot && glow <= 0.12f)
                 {
                     g.setColour(juce::Colour(0xffff6644));
-                    g.fillEllipse(rect.getCentreX() - 3.2f, rect.getY() + 5.0f, 6.4f, 6.4f);
+                    g.fillEllipse(rect.getCentreX() - 3.0f, rect.getY() + 5.0f, 6.0f, 6.0f);
                 }
             }
             else if (isRoot)

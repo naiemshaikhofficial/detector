@@ -338,16 +338,16 @@ void DetectorAudioProcessorEditor::timerCallback()
     const float targetLevel  = pwr ? juce::jlimit(0.0f, 1.0f, (std::max(rmsL, rmsR) + 55.0f) / 50.0f) : 0.0f;
     const float targetLevelL = pwr ? juce::jlimit(0.0f, 1.0f, (rmsL + 55.0f) / 49.0f) : 0.0f;
     const float targetLevelR = pwr ? juce::jlimit(0.0f, 1.0f, (rmsR + 55.0f) / 49.0f) : 0.0f;
-    smoothedLevel = smoothedLevel * 0.65f + targetLevel * 0.35f;
-    const float nextL = smoothedLevelL * 0.62f + targetLevelL * 0.38f;
-    const float nextR = smoothedLevelR * 0.62f + targetLevelR * 0.38f;
-    const bool railRepaint = (std::abs(nextL - smoothedLevelL) > 0.004f || std::abs(nextR - smoothedLevelR) > 0.004f
-                              || nextL > 0.01f || nextR > 0.01f);
-    smoothedLevelL = (nextL < 0.004f && targetLevelL == 0.0f) ? 0.0f : nextL;
-    smoothedLevelR = (nextR < 0.004f && targetLevelR == 0.0f) ? 0.0f : nextR;
-    if (railRepaint)
+    smoothedLevel = smoothedLevel * 0.85f + targetLevel * 0.15f;
+    const float nextL = smoothedLevelL * 0.84f + targetLevelL * 0.16f;
+    const float nextR = smoothedLevelR * 0.84f + targetLevelR * 0.16f;
+    const bool railRepaint = (std::abs(nextL - smoothedLevelL) > 0.003f || std::abs(nextR - smoothedLevelR) > 0.003f
+                              || nextL > 0.008f || nextR > 0.008f);
+    smoothedLevelL = (nextL < 0.003f && targetLevelL == 0.0f) ? 0.0f : nextL;
+    smoothedLevelR = (nextR < 0.003f && targetLevelR == 0.0f) ? 0.0f : nextR;
+    if (railRepaint || smoothedLevel > 0.008f)
     {
-        railWavePhase += 0.22f;
+        railWavePhase += 0.08f;
         if (railWavePhase > juce::MathConstants<float>::twoPi)
             railWavePhase -= juce::MathConstants<float>::twoPi;
     }
@@ -356,7 +356,7 @@ void DetectorAudioProcessorEditor::timerCallback()
                         root != displayRoot || scale != displayScale ||
                         pRoot != displayParentRoot || pScale != displayParentScale ||
                         active != isAudioActive || capturing != isCapturing);
-    bool ringRepaint = fullRepaint;
+    bool ringRepaint = fullRepaint || (smoothedLevel > 0.008f) || railRepaint;
 
     isPoweredOn = pwr;
     isBindOn = bnd;
@@ -440,9 +440,9 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
     const float cx = w * 0.5f;
     const float s = juce::jlimit(0.85f, 1.45f, w / 880.0f);
 
-    // 1. Deep Studio-Lit Pure Charcoal Black Stage (neutral R=G=B, zero blue tint)
-    juce::ColourGradient bgGrad(juce::Colour(0xff121212), cx, h * 0.30f,
-                                juce::Colour(0xff050505), cx, h, true);
+    // 1. Deep Obsidian Charcoal Stage (clean, dark, minimalistic)
+    juce::ColourGradient bgGrad(juce::Colour(0xff0b0b0e), cx, h * 0.32f,
+                                juce::Colour(0xff040406), cx, h, true);
     g.setGradientFill(bgGrad);
     g.fillAll();
 
@@ -493,7 +493,7 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         const float edgeX = isLeft ? (rx + railW) : rx;
         g.setColour(juce::Colour(0xc8000000));
         g.fillRect(isLeft ? edgeX : (edgeX - 2.5f), 0.0f, 2.5f, h);
-        g.setColour(juce::Colour(0x50eeeeee));
+        g.setColour(juce::Colour(0x24ffffff));
         g.drawVerticalLine(static_cast<int>(edgeX), 0.0f, h);
     };
     drawRackRail(0.0f, true);
@@ -518,18 +518,18 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         hdrPlate.closeSubPath();
 
         // Deep 3D drop shadow cast onto upper stage
-        g.setColour(juce::Colour(0xd0000000));
+        g.setColour(juce::Colour(0xd8000000));
         g.strokePath(hdrSeam, juce::PathStrokeType(10.0f));
 
-        juce::ColourGradient hdrGrad(juce::Colour(0xff1e1e1e), cx, 0.0f,
-                                     juce::Colour(0xff121212), cx, hdrY + hdrCurve, false);
+        juce::ColourGradient hdrGrad(juce::Colour(0xff131418), cx, 0.0f,
+                                     juce::Colour(0xff0a0a0d), cx, hdrY + hdrCurve, false);
         g.setGradientFill(hdrGrad);
         g.fillPath(hdrPlate);
 
-        g.setColour(juce::Colour(0xff040404));
-        g.strokePath(hdrSeam, juce::PathStrokeType(2.8f));
-        g.setColour(juce::Colour(0x64eeeeee));
-        g.strokePath(hdrSeam, juce::PathStrokeType(1.3f));
+        g.setColour(juce::Colour(0xff030304));
+        g.strokePath(hdrSeam, juce::PathStrokeType(2.4f));
+        g.setColour(juce::Colour(0x2cffffff));
+        g.strokePath(hdrSeam, juce::PathStrokeType(1.0f));
     }
 
     {
@@ -559,16 +559,16 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
         g.setColour(juce::Colour(0xd8000000));
         g.strokePath(seam, juce::PathStrokeType(12.0f));
 
-        juce::ColourGradient deckGrad(juce::Colour(0xff1c1c1c), cx, deckY - wingDip,
-                                      juce::Colour(0xff080808), cx, h, false);
-        deckGrad.addColour(0.22, juce::Colour(0xff121212));
+        juce::ColourGradient deckGrad(juce::Colour(0xff111216), cx, deckY - wingDip,
+                                      juce::Colour(0xff050507), cx, h, false);
+        deckGrad.addColour(0.22, juce::Colour(0xff0b0b0e));
         g.setGradientFill(deckGrad);
         g.fillPath(deckPath);
 
-        g.setColour(juce::Colour(0xff040404));
-        g.strokePath(seam, juce::PathStrokeType(2.8f));
-        g.setColour(juce::Colour(0x6eeeeeee));
-        g.strokePath(seam, juce::PathStrokeType(1.4f));
+        g.setColour(juce::Colour(0xff030304));
+        g.strokePath(seam, juce::PathStrokeType(2.4f));
+        g.setColour(juce::Colour(0x2cffffff));
+        g.strokePath(seam, juce::PathStrokeType(1.0f));
     }
 
     g.setOpacity(1.0f);
@@ -630,9 +630,9 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             const float fillH = handleH * juce::jlimit(0.0f, 1.0f, level);
             const float topY  = barRect.getBottom() - fillH;
 
-            // Liquid rising wave meniscus path at top edge
+            // Subtle, slow silky liquid wave meniscus at top edge
             juce::Path liquid;
-            const float waveAmp = (1.2f + 1.8f * level) * s;
+            const float waveAmp = (0.6f + 0.9f * level) * s;
             liquid.startNewSubPath(hx, barRect.getBottom());
             liquid.lineTo(hx, topY + std::sin(railWavePhase + phaseOff) * waveAmp);
             liquid.quadraticTo(hx + handleW * 0.5f,
@@ -642,17 +642,13 @@ void DetectorAudioProcessorEditor::paint(juce::Graphics& g)
             liquid.lineTo(hx + handleW, barRect.getBottom());
             liquid.closeSubPath();
 
-            // Bright Cyan -> Electric Blue -> Violet -> Hot Magenta liquid meter gradient
-            juce::ColourGradient rgbGrad(juce::Colour(0xff00f0ff), hx, barRect.getBottom(),
-                                         juce::Colour(0xffff2ed1), hx, barRect.getY(), false);
-            rgbGrad.addColour(0.33, juce::Colour(0xff2d7eff));
-            rgbGrad.addColour(0.68, juce::Colour(0xff8b3dff));
+            // Subtle luminous Cyan -> Electric Blue -> Violet -> Hot Magenta meter gradient
+            juce::ColourGradient rgbGrad(juce::Colour(0xd800f0ff), hx, barRect.getBottom(),
+                                         juce::Colour(0xd8ff2ed1), hx, barRect.getY(), false);
+            rgbGrad.addColour(0.33, juce::Colour(0xd82d7eff));
+            rgbGrad.addColour(0.68, juce::Colour(0xd88b3dff));
             g.setGradientFill(rgbGrad);
             g.fillPath(liquid);
-
-            // Bright liquid meniscus crest at the top of the rising water column
-            g.setColour(juce::Colour(0xc8ffffff));
-            g.fillEllipse(hx - 0.5f, topY - 1.5f, handleW + 1.0f, 3.0f);
         };
 
         drawLiquidRailMeter(0.0f, smoothedLevelL, 0.0f);
@@ -971,16 +967,38 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
 
     const float arcR = r + 5.0f * s;
 
-    // 1. Clean Icon-Matched Split Glowing Half-Arcs ONLY (top arc & bottom arc, open left & right)
-    // JUCE addCentredArc: 0 = 12 o'clock (top), +pi/2 = 3 o'clock (right), +pi = 6 o'clock (bottom), -pi/2 = 9 o'clock (left)
+    // 1. Crisp Razor-Sharp Split Half-Arcs with Subtle Slow Audio-Reactive Visualizer (NO blurry halo)
+    // JUCE angle convention: 0 = 12 o'clock (top), +pi/2 = 3 o'clock (right), +pi = 6 o'clock (bottom), -pi/2 = 9 o'clock (left)
     {
-        juce::Path topArc;
-        topArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, -1.32f, 1.32f, true);
+        const float energy = isPoweredOn ? juce::jlimit(0.0f, 1.0f, smoothedLevel) : 0.0f;
+        const float strokeW = (2.8f + energy * 0.9f) * s;
 
-        juce::Path botArc;
-        botArc.addCentredArc(cx, cy, arcR, arcR, 0.0f, 1.82f, 4.46f, true);
+        auto buildReactiveArc = [&](float aStart, float aEnd, float baseR, float phaseDir)
+        {
+            juce::Path p;
+            constexpr int kPts = 32;
+            for (int i = 0; i <= kPts; ++i)
+            {
+                const float t = static_cast<float>(i) / static_cast<float>(kPts);
+                const float a = aStart + (aEnd - aStart) * t;
+                // Smooth window tapers to 0 at arc ends so left/right gaps stay razor-aligned
+                const float win = std::sin(t * juce::MathConstants<float>::pi);
+                const float wave = std::sin(t * juce::MathConstants<float>::twoPi * 2.0f + railWavePhase * phaseDir);
+                const float disp = energy * win * (2.2f + 2.4f * wave) * s;
+                const float rr = baseR + disp;
+                // Convert JUCE clock-angle (0 = top) to Cartesian
+                const float px = cx + std::sin(a) * rr;
+                const float py = cy - std::cos(a) * rr;
+                if (i == 0) p.startNewSubPath(px, py);
+                else        p.lineTo(px, py);
+            }
+            return p;
+        };
 
-        const float glowBoost = isPoweredOn ? (isAudioActive || isCapturing || hover ? 1.0f : 0.88f) : 0.22f;
+        const juce::Path topArc = buildReactiveArc(-1.32f, 1.32f, arcR,  1.0f);
+        const juce::Path botArc = buildReactiveArc( 1.82f, 4.46f, arcR, -1.0f);
+
+        const float coreAlpha = isPoweredOn ? (isAudioActive || isCapturing || hover ? 1.0f : 0.92f) : 0.22f;
 
         // Top Arc: Bright Cyan (#00f0ff) -> Electric Blue (#2d7eff) -> Vivid Violet (#8b3dff)
         juce::ColourGradient topGrad(juce::Colour(0xff00f0ff), cx - arcR, cy - arcR * 0.25f,
@@ -993,27 +1011,31 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         botGrad.addColour(0.35, juce::Colour(0xff3b82f6));
         botGrad.addColour(0.70, juce::Colour(0xff8b3dff));
 
-        auto strokeNeonArc = [&](const juce::Path& path, const juce::ColourGradient& grad)
+        // Crisp core arcs only (zero blurry outer strokes)
+        g.setGradientFill(topGrad);
+        g.setOpacity(coreAlpha);
+        g.strokePath(topArc, juce::PathStrokeType(strokeW, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+        g.setGradientFill(botGrad);
+        g.setOpacity(coreAlpha);
+        g.strokePath(botArc, juce::PathStrokeType(strokeW, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+        // Subtle inner harmonic filament when audio is playing (ultra-thin 1.1px, slow & clean)
+        if (energy > 0.02f)
         {
-            if (isPoweredOn)
-            {
-                g.setGradientFill(grad);
-                g.setOpacity(0.22f * glowBoost);
-                g.strokePath(path, juce::PathStrokeType(14.0f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const juce::Path topInner = buildReactiveArc(-1.24f, 1.24f, arcR - 5.5f * s, -0.7f);
+            const juce::Path botInner = buildReactiveArc( 1.90f, 4.38f, arcR - 5.5f * s,  0.7f);
 
-                g.setGradientFill(grad);
-                g.setOpacity(0.42f * glowBoost);
-                g.strokePath(path, juce::PathStrokeType(6.5f * s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
+            g.setGradientFill(topGrad);
+            g.setOpacity(0.32f * energy);
+            g.strokePath(topInner, juce::PathStrokeType(1.1f * s, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
-            g.setGradientFill(grad);
-            g.setOpacity(glowBoost);
-            g.strokePath(path, juce::PathStrokeType(3.4f * s, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
-            g.setOpacity(1.0f);
-        };
+            g.setGradientFill(botGrad);
+            g.setOpacity(0.32f * energy);
+            g.strokePath(botInner, juce::PathStrokeType(1.1f * s, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+        }
 
-        strokeNeonArc(topArc, topGrad);
-        strokeNeonArc(botArc, botGrad);
+        g.setOpacity(1.0f);
     }
 
     // 2. Centered White "Detector" Script Logo right in the middle gap (just like the icon)
