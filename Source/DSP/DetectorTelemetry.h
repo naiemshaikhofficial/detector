@@ -391,6 +391,14 @@ struct DetectedChordSlot
     std::atomic<int> bassNote { -1 };
 };
 
+struct CapturedMidiNote
+{
+    int midiNote { 60 };
+    int velocity { 100 };
+    double startSec { 0.0 };
+    double endSec { 0.25 };
+};
+
 struct DetectorTelemetry
 {
     static constexpr int kNumSpectrumBands = 24;
@@ -403,6 +411,10 @@ struct DetectorTelemetry
     std::atomic<float> inputPeakHoldDb   { -60.0f };
     std::atomic<bool>  isStereo          { true };
     std::atomic<bool>  isAudioActive     { false };
+
+    std::atomic<int>      detectedSingleMidiNote  { -1 };
+    std::atomic<float>    detectedSingleNoteCents { 0.0f };
+    std::atomic<float>    detectedSingleNoteConf  { 0.0f };
 
     std::atomic<int>      detectedRootNote    { -1 };
     std::atomic<int>      detectedScaleType   { 0 };

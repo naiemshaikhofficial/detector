@@ -529,6 +529,54 @@ int main()
         if (!allOk) ++failures;
     }
 
+    // 24. Single-Note YIN Pitch + Octave Accuracy (E2, A3, C4, F#5)
+    {
+        bool allNotesOk = true;
+        for (int targetMidi : { 40, 57, 60, 78 })
+        {
+            DetectorTelemetry nTel;
+            KeyDetectorEngine nEng(nTel);
+            nEng.prepare(sr, 512);
+            std::vector<float> noteBuf(static_cast<size_t>(sr * 0.4), 0.0f);
+            addHarmonicTone(noteBuf, 0, static_cast<int>(noteBuf.size()), sr, midiToFreq(targetMidi), 0.35f, 4);
+            KeyDetectionConfig nCfg;
+            nCfg.windowSizeIdx = 1;
+            nEng.analyzeOfflineBuffer(noteBuf.data(), static_cast<int>(noteBuf.size()), sr, nCfg);
+            const int gotMidi = nTel.detectedSingleMidiNote.load();
+            if (gotMidi != targetMidi)
+                allNotesOk = false;
+        }
+        std::cout << "[" << (allNotesOk ? "PASS" : "FAIL") << "] 24. Single-Note YIN Pitch + Octave (E2/A3/C4/F#5)\n";
+        if (!allNotesOk) ++failures;
+    }
+
+    // 25. Full-Song Audio-to-MIDI Transcription (Single-Note Melody -> CapturedMidiNotes)
+    {
+        DetectorTelemetry sTel;
+        KeyDetectorEngine sEng(sTel);
+        sEng.prepare(sr, 512);
+        std::vector<float> songBuf(static_cast<size_t>(sr * 1.8), 0.0f);
+        addHarmonicTone(songBuf, 0, static_cast<int>(sr * 0.5), sr, midiToFreq(60), 0.35f, 4); // C4
+        addHarmonicTone(songBuf, static_cast<int>(sr * 0.6), static_cast<int>(sr * 1.1), sr, midiToFreq(64), 0.35f, 4); // E4
+        addHarmonicTone(songBuf, static_cast<int>(sr * 1.2), static_cast<int>(sr * 1.7), sr, midiToFreq(67), 0.35f, 4); // G4
+
+        KeyDetectionConfig sCfg;
+        sCfg.windowSizeIdx = 1;
+        sEng.analyzeOfflineBuffer(songBuf.data(), static_cast<int>(songBuf.size()), sr, sCfg);
+        const auto notes = sEng.getCapturedNotesSnapshot();
+        bool foundC = false, foundE = false, foundG = false;
+        for (const auto& n : notes)
+        {
+            if (n.midiNote == 60) foundC = true;
+            if (n.midiNote == 64) foundE = true;
+            if (n.midiNote == 67) foundG = true;
+        }
+        const bool pass25 = (foundC && foundE && foundG);
+        std::cout << "[" << (pass25 ? "PASS" : "FAIL") << "] 25. Full-Song Audio-to-MIDI Transcription"
+                  << " | Captured: " << notes.size() << " notes (C4=" << foundC << " E4=" << foundE << " G4=" << foundG << ")\n";
+        if (!pass25) ++failures;
+    }
+
     std::cout << "\nTotal failures: " << failures << "\n";
     return failures == 0 ? 0 : 1;
 }

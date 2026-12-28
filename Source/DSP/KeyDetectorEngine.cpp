@@ -242,6 +242,16 @@ void KeyDetectorEngine::run()
             silentSamples = 0;
             hadSilenceGap = false;
             localMismatchStreak = 0;
+            prevMonoMidiNote = -1;
+            monoConfirmStreak = 0;
+            octaveJumpCandNote = -1;
+            octaveJumpStreak = 0;
+            liveTimelineSec = 0.0;
+            for (auto& tr : activeTracks) tr = {};
+            clearCapturedNotes();
+            telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+            telemetry.detectedSingleNoteCents.store(0.0f, std::memory_order_relaxed);
+            telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
             manualActive.store(false, std::memory_order_relaxed);
             telemetry.isManualCapturing.store(false, std::memory_order_relaxed);
             telemetry.manualProgress.store(0.0f, std::memory_order_relaxed);
@@ -326,7 +336,12 @@ void KeyDetectorEngine::run()
             telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
             silentSamples += static_cast<int>(srNow * 0.025);
             if (silentSamples >= static_cast<int>(srNow * 0.60))
+            {
                 hadSilenceGap = true;
+                telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+                telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
+                flushActiveTranscribedNotes(liveTimelineSec);
+            }
 
             if (manualActive.load(std::memory_order_relaxed) && manualTonalFrames >= 1)
             {
@@ -375,7 +390,12 @@ void KeyDetectorEngine::run()
         {
             silentSamples += toRead;
             if (silentSamples >= static_cast<int>(srNow * 0.60))
+            {
                 hadSilenceGap = true;
+                telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+                telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
+                flushActiveTranscribedNotes(liveTimelineSec);
+            }
 
             telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
             for (int b = 0; b < DetectorTelemetry::kNumSpectrumBands; ++b)
@@ -426,9 +446,294 @@ void KeyDetectorEngine::run()
 
                 const bool isManualCapture = manualActive.load(std::memory_order_relaxed);
                 processFrame(frameScratch.data(), winSize, srNow, cfg, isManualCapture);
+                liveTimelineSec += static_cast<double>(hopSize) / srNow;
             }
         }
     }
+}
+
+void KeyDetectorEngine::detectMonophonicPitchYIN(const float* frameSamples, int winSize, double sr, float rmsDb)
+{
+    if (rmsDb < -52.0f || winSize < 1024 || sr <= 8000.0)
+    {
+        prevMonoMidiNote = -1;
+        monoConfirmStreak = 0;
+        telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+        telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
+        return;
+    }
+
+    const int nYin = std::min(winSize, 1536);
+    const int halfN = nYin / 2;
+    const int tauMin = std::max(8, static_cast<int>(sr / 1400.0));
+    const int tauMax = std::min(halfN - 2, static_cast<int>(sr / 45.0));
+    if (tauMax <= tauMin + 2)
+        return;
+
+    yinDiff[0] = 1.0f;
+    double runningSum = 0.0;
+    for (int tau = 1; tau <= tauMax + 1; ++tau)
+    {
+        double diff = 0.0;
+        for (int j = 0; j < halfN; j += 2)
+        {
+            const float d = frameSamples[j] - frameSamples[j + tau];
+            diff += static_cast<double>(d) * static_cast<double>(d);
+        }
+        runningSum += diff;
+        yinDiff[static_cast<size_t>(tau)] = (runningSum > 1e-12)
+                                                ? static_cast<float>(diff * static_cast<double>(tau) / runningSum)
+                                                : 1.0f;
+    }
+
+    // Pick FIRST local minimum below 0.15 (prevents octave-down errors)
+    int bestTau = -1;
+    for (int tau = tauMin; tau <= tauMax; ++tau)
+    {
+        const float v = yinDiff[static_cast<size_t>(tau)];
+        if (v < 0.15f && v <= yinDiff[static_cast<size_t>(tau - 1)] && v <= yinDiff[static_cast<size_t>(tau + 1)])
+        {
+            bestTau = tau;
+            break;
+        }
+    }
+    if (bestTau < 0)
+    {
+        float minVal = 0.24f;
+        for (int tau = tauMin; tau <= tauMax; ++tau)
+        {
+            if (yinDiff[static_cast<size_t>(tau)] < minVal)
+            {
+                minVal = yinDiff[static_cast<size_t>(tau)];
+                bestTau = tau;
+            }
+        }
+    }
+
+    if (bestTau <= tauMin || bestTau >= tauMax)
+    {
+        telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
+        if (rmsDb < -56.0f)
+            telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+        return;
+    }
+
+    // Parabolic interpolation for sub-sample precision
+    const float s0 = yinDiff[static_cast<size_t>(bestTau - 1)];
+    const float s1 = yinDiff[static_cast<size_t>(bestTau)];
+    const float s2 = yinDiff[static_cast<size_t>(bestTau + 1)];
+    const float denom = 2.0f * (2.0f * s1 - s2 - s0);
+    const float shift = (std::abs(denom) > 1e-9f) ? juce::jlimit(-0.5f, 0.5f, (s0 - s2) / denom) : 0.0f;
+    double tauInterp = static_cast<double>(bestTau) + static_cast<double>(shift);
+
+    // Octave-error check: prefer tau/2 if d'(tau/2) is also low (< 0.22)
+    const int halfTau = static_cast<int>(std::round(tauInterp * 0.5));
+    if (halfTau >= tauMin && yinDiff[static_cast<size_t>(halfTau)] < 0.20f)
+        tauInterp *= 0.5;
+
+    const double f0 = sr / tauInterp;
+    const float conf = juce::jlimit(0.0f, 1.0f, 1.0f - s1);
+    const double exactMidi = 69.0 + 12.0 * std::log2(f0 / 440.0);
+    int midiNote = juce::jlimit(21, 108, static_cast<int>(std::round(exactMidi)));
+    const float cents = static_cast<float>((exactMidi - static_cast<double>(midiNote)) * 100.0);
+
+    if (conf < 0.72f)
+    {
+        if (conf < 0.50f)
+        {
+            prevMonoMidiNote = -1;
+            monoConfirmStreak = 0;
+            telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+        }
+        telemetry.detectedSingleNoteConf.store(conf, std::memory_order_relaxed);
+        return;
+    }
+
+    // Temporal octave-jump hysteresis (require >= 3 frames to accept +-12 jump)
+    if (prevMonoMidiNote >= 0 && std::abs(midiNote - prevMonoMidiNote) == 12)
+    {
+        if (octaveJumpCandNote == midiNote)
+            ++octaveJumpStreak;
+        else
+        {
+            octaveJumpCandNote = midiNote;
+            octaveJumpStreak = 1;
+        }
+        if (octaveJumpStreak < 3 && conf < 0.92f)
+            midiNote = prevMonoMidiNote;
+    }
+    else
+    {
+        octaveJumpCandNote = -1;
+        octaveJumpStreak = 0;
+    }
+
+    if (prevMonoMidiNote == midiNote)
+        ++monoConfirmStreak;
+    else
+    {
+        prevMonoMidiNote = midiNote;
+        monoConfirmStreak = 1;
+    }
+
+    if (monoConfirmStreak >= 1)
+    {
+        telemetry.detectedSingleMidiNote.store(midiNote, std::memory_order_relaxed);
+        telemetry.detectedSingleNoteCents.store(cents, std::memory_order_relaxed);
+        telemetry.detectedSingleNoteConf.store(conf, std::memory_order_relaxed);
+    }
+}
+
+void KeyDetectorEngine::transcribeFrameNotes(int fftSize, float binHz, float rmsDb, double frameTimeSec, double frameDurSec)
+{
+    const int numBins = fftSize / 2;
+    const int monoNote = telemetry.detectedSingleMidiNote.load(std::memory_order_relaxed);
+    const float monoConf = telemetry.detectedSingleNoteConf.load(std::memory_order_relaxed);
+    const bool strongMono = (monoNote >= 24 && monoNote <= 108 && monoConf >= 0.84f);
+
+    std::array<float, 128> salience {};
+    float maxSal = 0.0f;
+
+    if (rmsDb > -48.0f)
+    {
+        if (strongMono)
+        {
+            salience[static_cast<size_t>(monoNote)] = 1.0f;
+            maxSal = 1.0f;
+        }
+        else
+        {
+            for (int m = 36; m <= 92; ++m)
+            {
+                const float f0 = 440.0f * std::pow(2.0f, (static_cast<float>(m) - 69.0f) / 12.0f);
+                float sal = 0.0f;
+                for (int h = 1; h <= 6; ++h)
+                {
+                    const float fh = f0 * static_cast<float>(h);
+                    if (fh >= 4200.0f) break;
+                    const int kCenter = static_cast<int>(std::round(fh / binHz));
+                    if (kCenter < 1 || kCenter >= numBins - 1) continue;
+                    const float pk = std::max({ magSpectrum[static_cast<size_t>(kCenter - 1)],
+                                                magSpectrum[static_cast<size_t>(kCenter)],
+                                                magSpectrum[static_cast<size_t>(kCenter + 1)] });
+                    sal += pk / std::pow(static_cast<float>(h), 0.8f);
+                }
+                salience[static_cast<size_t>(m)] = sal;
+                maxSal = std::max(maxSal, sal);
+            }
+        }
+    }
+
+    std::array<bool, 128> activeNow {};
+    if (maxSal > 0.015f)
+    {
+        std::array<int, 4> picked {};
+        std::array<float, 4> pickedSal {};
+        int pickedCount = 0;
+
+        for (int pass = 0; pass < (strongMono ? 1 : 4); ++pass)
+        {
+            int bestM = -1;
+            float bestS = maxSal * 0.34f;
+            for (int m = 36; m <= 92; ++m)
+            {
+                if (salience[static_cast<size_t>(m)] > bestS)
+                {
+                    bestS = salience[static_cast<size_t>(m)];
+                    bestM = m;
+                }
+            }
+            if (bestM < 0) break;
+
+            // Harmonic ghost suppression: reject p+12 or p+19 if weak overtone of an already-picked root
+            bool isGhost = false;
+            for (int p = 0; p < pickedCount; ++p)
+            {
+                const int diff = bestM - picked[static_cast<size_t>(p)];
+                if ((diff == 12 || diff == 19) && bestS < 0.42f * pickedSal[static_cast<size_t>(p)])
+                {
+                    isGhost = true;
+                    break;
+                }
+            }
+            salience[static_cast<size_t>(bestM)] = 0.0f;
+            if (bestM > 0) salience[static_cast<size_t>(bestM - 1)] *= 0.25f;
+            if (bestM < 127) salience[static_cast<size_t>(bestM + 1)] *= 0.25f;
+
+            if (!isGhost)
+            {
+                picked[static_cast<size_t>(pickedCount)] = bestM;
+                pickedSal[static_cast<size_t>(pickedCount)] = bestS;
+                ++pickedCount;
+                activeNow[static_cast<size_t>(bestM)] = true;
+            }
+        }
+    }
+
+    const int vel = juce::jlimit(42, 122, static_cast<int>(std::round((rmsDb + 52.0f) * 2.2f + 42.0f)));
+    for (int m = 24; m <= 108; ++m)
+    {
+        auto& tr = activeTracks[static_cast<size_t>(m)];
+        if (activeNow[static_cast<size_t>(m)])
+        {
+            if (!tr.active)
+            {
+                tr.active = true;
+                tr.startSec = frameTimeSec;
+                tr.lastSeenSec = frameTimeSec + frameDurSec;
+                tr.peakVel = vel;
+            }
+            else
+            {
+                tr.lastSeenSec = frameTimeSec + frameDurSec;
+                tr.peakVel = std::max(tr.peakVel, vel);
+            }
+        }
+        else if (tr.active)
+        {
+            const double dur = tr.lastSeenSec - tr.startSec;
+            if (dur >= 0.045)
+            {
+                const juce::ScopedLock lock(capturedNotesLock);
+                if (capturedNotes.size() >= 4096)
+                    capturedNotes.erase(capturedNotes.begin());
+                capturedNotes.push_back({ m, tr.peakVel, tr.startSec, tr.lastSeenSec });
+            }
+            tr.active = false;
+        }
+    }
+}
+
+void KeyDetectorEngine::flushActiveTranscribedNotes(double endTimeSec)
+{
+    for (int m = 24; m <= 108; ++m)
+    {
+        auto& tr = activeTracks[static_cast<size_t>(m)];
+        if (tr.active)
+        {
+            const double eSec = std::max(tr.lastSeenSec, endTimeSec);
+            if (eSec - tr.startSec >= 0.045)
+            {
+                const juce::ScopedLock lock(capturedNotesLock);
+                if (capturedNotes.size() >= 4096)
+                    capturedNotes.erase(capturedNotes.begin());
+                capturedNotes.push_back({ m, tr.peakVel, tr.startSec, eSec });
+            }
+            tr.active = false;
+        }
+    }
+}
+
+std::vector<CapturedMidiNote> KeyDetectorEngine::getCapturedNotesSnapshot() const
+{
+    const juce::ScopedLock lock(capturedNotesLock);
+    return capturedNotes;
+}
+
+void KeyDetectorEngine::clearCapturedNotes()
+{
+    const juce::ScopedLock lock(capturedNotesLock);
+    capturedNotes.clear();
 }
 
 void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, double sr,
@@ -439,6 +744,7 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
     for (int i = 0; i < winSize; ++i)
         sumSq += static_cast<double>(frameSamples[i]) * static_cast<double>(frameSamples[i]);
     const float rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(winSize)));
+    const float rmsDb = juce::Decibels::gainToDecibels(rms, -60.0f);
 
     // Sensitivity maps threshold: 100% -> -72 dB, 0% -> -32 dB (handles quiet solo flutes/vocals)
     const float threshDb = -32.0f - (cfg.sensitivity / 100.0f) * 40.0f;
@@ -446,6 +752,8 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
 
     if (rms < threshLin)
     {
+        telemetry.detectedSingleMidiNote.store(-1, std::memory_order_relaxed);
+        telemetry.detectedSingleNoteConf.store(0.0f, std::memory_order_relaxed);
         telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
         for (int b = 0; b < DetectorTelemetry::kNumSpectrumBands; ++b)
         {
@@ -513,6 +821,12 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
 
     for (int k = 0; k <= numBins; ++k)
         magSpectrum[static_cast<size_t>(k)] = fftWorkspace[static_cast<size_t>(k)] * invNorm;
+
+    // Real-time YIN Single-Note Pitch + Octave Detector & Song Note Transcriber
+    detectMonophonicPitchYIN(frameSamples, winSize, sr, rmsDb);
+    const double frameT = isOfflinePass ? offlineTimelineSec : liveTimelineSec;
+    const double frameDur = static_cast<double>(std::max(512, winSize / 4)) / std::max(8000.0, sr);
+    transcribeFrameNotes(fftSize, binHz, rmsDb, frameT, frameDur);
 
     // Update 24-band log spectrum for UI dome
     for (int b = 0; b < DetectorTelemetry::kNumSpectrumBands; ++b)
@@ -1458,8 +1772,14 @@ KeyAnalysisResult KeyDetectorEngine::analyzeOfflineBuffer(const float* samples, 
     offlineCfg.detectionMode = 0; // force frame-by-frame evaluation
     offlineCfg.smoothingIdx  = 0;
 
+    for (auto& tr : activeTracks) tr = {};
+    clearCapturedNotes();
+    isOfflinePass = true;
+    offlineTimelineSec = 0.0;
+
     for (int pos = 0; pos + winSize <= numSamples; pos += hopSize)
     {
+        offlineTimelineSec = static_cast<double>(pos) / sr;
         processFrame(samples + pos, winSize, sr, offlineCfg, false);
         const float tone = telemetry.tonalityScore.load(std::memory_order_relaxed);
         if (tone >= 0.16f)
@@ -1472,6 +1792,8 @@ KeyAnalysisResult KeyDetectorEngine::analyzeOfflineBuffer(const float* samples, 
         }
         accumTone += tone;
     }
+    flushActiveTranscribedNotes(static_cast<double>(numSamples) / sr);
+    isOfflinePass = false;
 
     const int totalHops = std::max(1, (numSamples - winSize) / hopSize + 1);
     const float avgTone = accumTone / static_cast<float>(totalHops);

@@ -362,11 +362,15 @@ void DetectorAudioProcessorEditor::timerCallback()
             railWavePhase -= juce::MathConstants<float>::twoPi;
     }
 
+    const int singleMidi = tel.detectedSingleMidiNote.load(std::memory_order_relaxed);
     bool fullRepaint = (pwr != isPoweredOn || bnd != isBindOn || wht != isWhiteKeysOn || vld != isVoiceLeadOn ||
                         root != displayRoot || scale != displayScale ||
                         pRoot != displayParentRoot || pScale != displayParentScale ||
+                        singleMidi != displaySingleMidiNote ||
                         active != isAudioActive || capturing != isCapturing);
     bool ringRepaint = fullRepaint || (smoothedLevel > 0.008f) || railRepaint;
+
+    displaySingleMidiNote = singleMidi;
 
     isPoweredOn = pwr;
     isBindOn = bnd;
@@ -1064,12 +1068,29 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         g.setOpacity(1.0f);
     }
 
-    // 3. Thin Ice-White Scale / READY Readout directly above the Power Button
+    // 3. Thin Ice-White Scale / Single-Note / READY Readout directly above the Power Button
     const bool unlocked = audioProcessor.isUnlockedAndVerified();
+    auto formatMidiNoteName = [](int m) -> juce::String
+    {
+        const auto& names = DetectorParameters::getNoteNames();
+        return names[m % 12] + juce::String((m / 12) - 1);
+    };
+
     juce::String scaleLine = !unlocked ? "LOCKED - ACTIVATE"
                                        : (isPoweredOn ? (isAudioActive ? "LISTENING..." : "READY") : "BYPASSED");
-    if (unlocked && displayRoot >= 0 && displayRoot < 12 && isPoweredOn)
-        scaleLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
+    if (unlocked && isPoweredOn)
+    {
+        if (displayRoot >= 0 && displayRoot < 12)
+        {
+            scaleLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
+            if (displaySingleMidiNote >= 24 && displaySingleMidiNote <= 108)
+                scaleLine += "  |  " + formatMidiNoteName(displaySingleMidiNote);
+        }
+        else if (displaySingleMidiNote >= 24 && displaySingleMidiNote <= 108)
+        {
+            scaleLine = "NOTE: " + formatMidiNoteName(displaySingleMidiNote);
+        }
+    }
 
     const int pbTop = powerBtn.getY();
     const int labelH = static_cast<int>(22.0f * s);
@@ -1140,6 +1161,14 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
         const int cInt = static_cast<int>(std::round(cents));
         const int hzEst = static_cast<int>(std::round(440.0 * std::pow(2.0, static_cast<double>(cents) / 1200.0)));
         scaleLabel += "   |   " + juce::String(cInt > 0 ? "+" : "") + juce::String(cInt) + "c (" + juce::String(hzEst) + "Hz)";
+    }
+
+    if (displaySingleMidiNote >= 24 && displaySingleMidiNote <= 108)
+    {
+        const float nCents = audioProcessor.getTelemetry().detectedSingleNoteCents.load(std::memory_order_relaxed);
+        const int ncInt = static_cast<int>(std::round(nCents));
+        scaleLabel += "   |   NOTE: " + noteNames[displaySingleMidiNote % 12] + juce::String((displaySingleMidiNote / 12) - 1)
+                    + " (" + juce::String(ncInt >= 0 ? "+" : "") + juce::String(ncInt) + "c)";
     }
 
     g.setColour(keyAccent);
@@ -1525,6 +1554,31 @@ void DetectorAudioProcessorEditor::mouseMove(const juce::MouseEvent& e)
         }
     }
 
+    if (!dragMidiBounds.isEmpty() && dragMidiBounds.contains(pos) && e.mods.isRightButtonDown())
+    {
+        juce::PopupMenu menu;
+        menu.addItem(1, "Export: Notes + Chords (Full Song)", true, midiExportMode == 0);
+        menu.addItem(2, "Export: Transcribed Single Notes Only", true, midiExportMode == 1);
+        menu.addItem(3, "Export: Detected Chords Only", true, midiExportMode == 2);
+        menu.addSeparator();
+        menu.addItem(4, "Clear Captured Song MIDI");
+        menu.showMenuAsync(juce::PopupMenu::Options(), [this](int res)
+        {
+            if (res >= 1 && res <= 3)
+            {
+                midiExportMode = res - 1;
+                repaint();
+            }
+            else if (res == 4)
+            {
+                audioProcessor.getKeyEngine().clearCapturedNotes();
+                audioProcessor.getKeyEngine().clearChordHistory();
+                repaint();
+            }
+        });
+        return;
+    }
+
     if (mask == 0)
     {
         const auto& tel = audioProcessor.getTelemetry();
@@ -1614,88 +1668,133 @@ juce::File DetectorAudioProcessorEditor::exportChordsToTempMidiFile() const
 {
     const auto& tel = audioProcessor.getTelemetry();
     const int cCount = std::min(DetectorTelemetry::kMaxChordSlots, tel.chordCount.load(std::memory_order_relaxed));
-    if (cCount <= 0)
+    const auto capturedNotes = audioProcessor.getKeyEngine().getCapturedNotesSnapshot();
+
+    const bool wantNotes  = (midiExportMode == 0 || midiExportMode == 1) && !capturedNotes.empty();
+    const bool wantChords = (midiExportMode == 0 || midiExportMode == 2) && (cCount > 0);
+    if (!wantNotes && !wantChords)
         return {};
 
-    juce::MidiMessageSequence seq;
-    const double tpq = 960.0;
-    double tick = 0.0;
-    float centroid = 64.0f;
-
-    const int durIdx = static_cast<int>(std::round(audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::chordDuration)->load(std::memory_order_relaxed)));
-    const double beatsPerChord = (durIdx == 0) ? 1.0 : ((durIdx == 2) ? 4.0 : 2.0);
-    const double chordTicks = tpq * beatsPerChord;
-
-    bool anySelected = false;
-    for (int i = 0; i < cCount; ++i)
-        if (selectedChords[static_cast<size_t>(i)]) { anySelected = true; break; }
-
-    // Export in chronological order (oldest -> newest)
-    for (int i = cCount - 1; i >= 0; --i)
+    constexpr int ppq = 960;
+    const double tpq = static_cast<double>(ppq);
+    double bpm = 120.0;
+    if (auto* ph = audioProcessor.getPlayHead())
     {
-        if (anySelected && !selectedChords[static_cast<size_t>(i)])
-            continue;
-        const int rNote = tel.chordHistory[static_cast<size_t>(i)].rootNote.load(std::memory_order_relaxed);
-        const int q     = tel.chordHistory[static_cast<size_t>(i)].quality.load(std::memory_order_relaxed);
-        const int bNote = tel.chordHistory[static_cast<size_t>(i)].bassNote.load(std::memory_order_relaxed);
-        if (rNote < 0 || rNote >= 12) continue;
+        if (auto pos = ph->getPosition())
+            if (pos->getBpm().hasValue() && *pos->getBpm() > 20.0)
+                bpm = *pos->getBpm();
+    }
+    const int usPerQuarterNote = static_cast<int>(std::llround(60000000.0 / bpm));
 
-        std::array<int, 5> iv {};
-        const int count = getChordIntervals(q, iv);
-        const int base = 60 + rNote;
-        std::vector<int> notes;
-        notes.reserve(6);
+    juce::MidiMessageSequence noteSeq;
+    if (wantNotes)
+    {
+        noteSeq.addEvent(juce::MidiMessage::tempoMetaEvent(usPerQuarterNote), 0.0);
+        const double baseSec = capturedNotes.front().startSec;
+        std::array<double, 128> lastOffTick {};
+        lastOffTick.fill(-1.0);
 
-        if (bNote >= 0 && bNote < 12 && bNote != rNote)
-            notes.push_back(48 + bNote);
-
-        float sum = 0.0f;
-        for (int k = 0; k < count; ++k)
+        for (const auto& n : capturedNotes)
         {
-            int n = base + iv[static_cast<size_t>(k)];
-            if (iv[static_cast<size_t>(k)] == 2 && count >= 5)
-                n += 12;
+            if (n.midiNote < 0 || n.midiNote > 127) continue;
+            double t0 = static_cast<double>(std::llround(std::max(0.0, n.startSec - baseSec) * (bpm / 60.0) * tpq));
+            double t1 = static_cast<double>(std::llround(std::max(0.02, n.endSec - baseSec) * (bpm / 60.0) * tpq));
+            if (lastOffTick[static_cast<size_t>(n.midiNote)] >= t0)
+                t0 = lastOffTick[static_cast<size_t>(n.midiNote)] + 1.0;
+            if (t1 <= t0)
+                t1 = t0 + 24.0;
+            lastOffTick[static_cast<size_t>(n.midiNote)] = t1;
 
-            if (isVoiceLeadOn)
-            {
-                int bestN = n;
-                float bestDist = std::abs(static_cast<float>(n) - centroid);
-                for (int shift : { -12, 12 })
-                {
-                    const int cand = n + shift;
-                    if (cand >= 48 && cand <= 84)
-                    {
-                        const float d = std::abs(static_cast<float>(cand) - centroid);
-                        if (d < bestDist)
-                        {
-                            bestDist = d;
-                            bestN = cand;
-                        }
-                    }
-                }
-                n = bestN;
-            }
-            sum += static_cast<float>(n);
-            notes.push_back(n);
+            const auto vel = static_cast<juce::uint8>(juce::jlimit(1, 127, n.velocity));
+            noteSeq.addEvent(juce::MidiMessage::noteOn(1, n.midiNote, vel), t0);
+            noteSeq.addEvent(juce::MidiMessage::noteOff(1, n.midiNote), t1);
         }
-        if (isVoiceLeadOn && count > 0)
-            centroid = 0.5f * centroid + 0.5f * (sum / static_cast<float>(count));
-
-        for (int n : notes)
-        {
-            seq.addEvent(juce::MidiMessage::noteOn(1, n, static_cast<juce::uint8>(100)), tick);
-            seq.addEvent(juce::MidiMessage::noteOff(1, n), tick + chordTicks - 10.0);
-        }
-        tick += chordTicks;
+        noteSeq.updateMatchedPairs();
     }
 
-    seq.updateMatchedPairs();
+    juce::MidiMessageSequence chordSeq;
+    if (wantChords)
+    {
+        chordSeq.addEvent(juce::MidiMessage::tempoMetaEvent(usPerQuarterNote), 0.0);
+        double tick = 0.0;
+        float centroid = 64.0f;
+
+        const int durIdx = static_cast<int>(std::round(audioProcessor.getAPVTS().getRawParameterValue(ParameterIDs::chordDuration)->load(std::memory_order_relaxed)));
+        const double beatsPerChord = (durIdx == 0) ? 1.0 : ((durIdx == 2) ? 4.0 : 2.0);
+        const double chordTicks = tpq * beatsPerChord;
+
+        bool anySelected = false;
+        for (int i = 0; i < cCount; ++i)
+            if (selectedChords[static_cast<size_t>(i)]) { anySelected = true; break; }
+
+        // Export in chronological order (oldest -> newest)
+        for (int i = cCount - 1; i >= 0; --i)
+        {
+            if (anySelected && !selectedChords[static_cast<size_t>(i)])
+                continue;
+            const int rNote = tel.chordHistory[static_cast<size_t>(i)].rootNote.load(std::memory_order_relaxed);
+            const int q     = tel.chordHistory[static_cast<size_t>(i)].quality.load(std::memory_order_relaxed);
+            const int bNote = tel.chordHistory[static_cast<size_t>(i)].bassNote.load(std::memory_order_relaxed);
+            if (rNote < 0 || rNote >= 12) continue;
+
+            std::array<int, 5> iv {};
+            const int count = getChordIntervals(q, iv);
+            const int base = 60 + rNote;
+            std::vector<int> notes;
+            notes.reserve(6);
+
+            if (bNote >= 0 && bNote < 12 && bNote != rNote)
+                notes.push_back(48 + bNote);
+
+            float sum = 0.0f;
+            for (int k = 0; k < count; ++k)
+            {
+                int n = base + iv[static_cast<size_t>(k)];
+                if (iv[static_cast<size_t>(k)] == 2 && count >= 5)
+                    n += 12;
+
+                if (isVoiceLeadOn)
+                {
+                    int bestN = n;
+                    float bestDist = std::abs(static_cast<float>(n) - centroid);
+                    for (int shift : { -12, 12 })
+                    {
+                        const int cand = n + shift;
+                        if (cand >= 48 && cand <= 84)
+                        {
+                            const float d = std::abs(static_cast<float>(cand) - centroid);
+                            if (d < bestDist)
+                            {
+                                bestDist = d;
+                                bestN = cand;
+                            }
+                        }
+                    }
+                    n = bestN;
+                }
+                sum += static_cast<float>(n);
+                notes.push_back(n);
+            }
+            if (isVoiceLeadOn && count > 0)
+                centroid = 0.5f * centroid + 0.5f * (sum / static_cast<float>(count));
+
+            for (int n : notes)
+            {
+                chordSeq.addEvent(juce::MidiMessage::noteOn(1, n, static_cast<juce::uint8>(100)), tick);
+                chordSeq.addEvent(juce::MidiMessage::noteOff(1, n), tick + chordTicks - 10.0);
+            }
+            tick += chordTicks;
+        }
+        chordSeq.updateMatchedPairs();
+    }
+
     juce::MidiFile mf;
-    mf.setTicksPerQuarterNote(static_cast<int>(tpq));
-    mf.addTrack(seq);
+    mf.setTicksPerQuarterNote(ppq);
+    if (wantNotes)  mf.addTrack(noteSeq);
+    if (wantChords) mf.addTrack(chordSeq);
 
     const auto outFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
-                             .getChildFile("ProducerToy_DETECTOR_Chords.mid");
+                             .getChildFile("ProducerToy_Detector_Song.mid");
     outFile.deleteFile();
     juce::FileOutputStream fos(outFile);
     if (fos.openedOk())

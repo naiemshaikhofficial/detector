@@ -580,6 +580,8 @@ private:
     std::array<DiatonicChordInfo, 7> currentDiatonicChords {};
     int currentDiatonicCount { 0 };
     int chordVariationMode { 0 }; // 0=Triad, 1=7th, 2=9th, 3=Inv1, 4=Inv2
+    int midiExportMode { 0 };     // 0=Notes+Chords, 1=Notes Only, 2=Chords Only
+    int displaySingleMidiNote { -1 };
     int dragDiatonicIdx { -1 };
     std::array<bool, DetectorTelemetry::kMaxChordSlots> selectedChords {};
     std::array<juce::Rectangle<int>, 3> rankedScaleRects {};

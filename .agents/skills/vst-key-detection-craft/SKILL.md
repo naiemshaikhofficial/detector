@@ -49,3 +49,14 @@ description: >-
 - **Manual Scale Search / Picker**: Always provide a direct Root + Scale selector/search alongside Auto/Manual detection so users can lock any scale manually and use `Bind`, `Scale White Keys`, and `Scale Chords` immediately.
 - **Chord Track Editing & Export Duration**: Support individual chord selection, right-click `Delete Chord`, and a configurable `Chord Duration` (`1 Beat`, `2 Beats`, `1 Bar`) for `DRAG MIDI` export.
 - **Voice Grouping & Progression Binding**: Provide selectable voice-leading profiles (`Off`, `Smooth`, `Open`, `Drop 2`) and allow `Bind` to map either scale degrees or the detected `CHORDS` progression onto single MIDI keys.
+
+## 7. Single-Note Pitch Detection & Full-Song Audio-to-MIDI Transcription
+- **Monophonic Pitch + Octave (YIN + Parabolic Interpolation)**:
+  - Run a dedicated YIN CMNDF pass (`N >= 2048` at 44.1/48 kHz) picking the **first local minimum** below `0.15` (never global min alone, which causes octave-down errors), refined via parabolic interpolation for sub-sample `f0 = fs / tau_interp`.
+  - Suppress octave errors by verifying `f0/2` and `2*f0` harmonic energy and requiring `>= 3` consecutive frames (`~20-30 ms`) before accepting a `+-12` semitone jump.
+  - Segment notes with onset/offset hysteresis (`Note-On: RMS > -45 dBFS & conf > 0.80`; `Note-Off: RMS < -55 dBFS or > 15 dB drop or pitch jump > 65 cents`; prune `< 45 ms`).
+- **Polyphonic + Melody Song Transcription (Iterative Harmonic-Comb Subtraction)**:
+  - Use a 36-bin/octave spectral salience comb (`h = 1..8`, `1/h^0.8` rolloff), iteratively extracting up to 6 simultaneous notes and subtracting each note's harmonic template.
+  - Suppress harmonic ghosts at `p + 12` and `p + 19` if onset is within `+-15 ms` of `p` and salience `< 0.40 * salience(p)`.
+- **960 PPQ `juce::MidiFile` Export**:
+  - Convert note timestamps (`startSec`, `endSec`) to integer ticks (`ppq = 960`, `tick = llround((sec * bpm / 60.0) * 960.0)`), enforce `endTick >= startTick + 1`, resolve same-pitch overlaps, call `seq.updateMatchedPairs()`, and export via `juce::TemporaryFile`.

@@ -81,6 +81,10 @@ public:
     void deleteChordAt(int slotIndex) noexcept;
     void pushCustomChord(int rootNote, int quality, int bassNote) noexcept;
 
+    // Transcribed song notes (YIN single-note + harmonic-comb polyphonic)
+    std::vector<CapturedMidiNote> getCapturedNotesSnapshot() const;
+    void clearCapturedNotes();
+
     // Direct 12-bin chroma analysis for live MIDI input & dropped .mid files
     KeyAnalysisResult analyzeChromaDirect(const std::array<float, 12>& chroma,
                                             const std::array<float, 12>& bassChroma,
@@ -89,6 +93,9 @@ public:
 private:
     void run() override;
     void processFrame(const float* frameSamples, int fftSize, double sr, const KeyDetectionConfig& cfg, bool isManualFrame);
+    void detectMonophonicPitchYIN(const float* frameSamples, int winSize, double sr, float rmsDb);
+    void transcribeFrameNotes(int fftSize, float binHz, float rmsDb, double frameTimeSec, double frameDurSec);
+    void flushActiveTranscribedNotes(double endTimeSec);
 
     DetectorTelemetry& telemetry;
 
@@ -198,6 +205,28 @@ private:
     std::atomic<bool>  manualTriggerRequested { false };
     std::atomic<bool>  manualActive           { false };
     std::atomic<bool>  resetRequested         { false };
+
+    // YIN monophonic pitch + octave hysteresis state
+    std::array<float, 1024> yinDiff {};
+    int prevMonoMidiNote { -1 };
+    int monoConfirmStreak { 0 };
+    int octaveJumpCandNote { -1 };
+    int octaveJumpStreak { 0 };
+
+    // Polyphonic + single-note song transcription state
+    struct ActiveNoteTrack
+    {
+        bool active { false };
+        double startSec { 0.0 };
+        double lastSeenSec { 0.0 };
+        int peakVel { 90 };
+    };
+    std::array<ActiveNoteTrack, 128> activeTracks {};
+    double liveTimelineSec { 0.0 };
+    double offlineTimelineSec { 0.0 };
+    bool isOfflinePass { false };
+    mutable juce::CriticalSection capturedNotesLock;
+    std::vector<CapturedMidiNote> capturedNotes;
 };
 
 } // namespace detector
