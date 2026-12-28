@@ -84,7 +84,7 @@ void DetectorAudioProcessor::syncEngineConfig()
     keyEngine.updateConfig(cfg);
 }
 
-const juce::String DetectorAudioProcessor::getName() const { return "DETECTOR"; }
+const juce::String DetectorAudioProcessor::getName() const { return "Detector"; }
 bool DetectorAudioProcessor::acceptsMidi() const { return true; }
 bool DetectorAudioProcessor::producesMidi() const { return true; }
 bool DetectorAudioProcessor::isMidiEffect() const { return false; }

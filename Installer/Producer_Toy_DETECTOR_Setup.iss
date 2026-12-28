@@ -3,7 +3,7 @@
 ; VST3 (64-bit & 32-bit) + Standalone Application
 ; ==============================================================================
 
-#define MyAppName "DETECTOR"
+#define MyAppName "Detector"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Producer Toy"
 #define MyAppURL "https://producertoy.com/product/detector"
@@ -61,12 +61,12 @@ Name: "vst3_32"; Description: "DETECTOR VST3 Plugin (32-bit)"; Types: full
 Name: "standalone"; Description: "DETECTOR Standalone Application (64-bit)"; Types: full custom; Check: Is64BitInstallMode
 
 [Files]
-Source: "..\build\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{commoncf64}\VST3\DETECTOR.vst3"; Components: vst3_64; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build32\Detector_artefacts\Release\VST3\DETECTOR.vst3\*"; DestDir: "{commoncf32}\VST3\DETECTOR.vst3"; Components: vst3_32; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build\Detector_artefacts\Release\Standalone\DETECTOR.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+Source: "..\build\Detector_artefacts\Release\VST3\Detector.vst3\*"; DestDir: "{commoncf64}\VST3\Detector.vst3"; Components: vst3_64; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build32\Detector_artefacts\Release\VST3\Detector.vst3\*"; DestDir: "{commoncf32}\VST3\Detector.vst3"; Components: vst3_32; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\Detector_artefacts\Release\Standalone\Detector.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 Source: "Assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "EULA.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Producer Toy\DETECTOR"; Filename: "{app}\DETECTOR.exe"; Components: standalone
+Name: "{autoprograms}\Producer Toy\Detector"; Filename: "{app}\Detector.exe"; Components: standalone

@@ -545,8 +545,8 @@ void DetectorAudioProcessorEditor::rebuildStaticBackdrop()
     }
 
     {
-        const float deckY = static_cast<float>(scaleChordsStripBounds.getY()) - 12.0f;
-        const float wingDip = 11.0f * s;
+        const float deckY = static_cast<float>(scaleChordsStripBounds.getY()) - 18.0f;
+        const float wingDip = 7.0f * s;
         juce::Path deckPath;
         deckPath.startNewSubPath(railW + 1.0f, deckY + wingDip);
         deckPath.cubicTo(cx * 0.45f, deckY + wingDip * 0.25f,
@@ -1064,7 +1064,7 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         g.setOpacity(1.0f);
     }
 
-    // 3. Colorful Detected Scale Readout directly above the Power Button (no ROOT text)
+    // 3. Thin Ice-White Scale / READY Readout directly above the Power Button
     const bool unlocked = audioProcessor.isUnlockedAndVerified();
     juce::String scaleLine = !unlocked ? "LOCKED - ACTIVATE"
                                        : (isPoweredOn ? (isAudioActive ? "LISTENING..." : "READY") : "BYPASSED");
@@ -1072,29 +1072,17 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         scaleLine = DetectorParameters::getNoteNames()[displayRoot] + " " + scaleTypeToString(displayScale).toUpperCase();
 
     const int pbTop = powerBtn.getY();
-    const int labelH = static_cast<int>(24.0f * s);
-    const int labelY = pbTop - labelH - static_cast<int>(4.0f * s);
+    const int labelH = static_cast<int>(22.0f * s);
+    const int labelY = pbTop - labelH - static_cast<int>(10.0f * s);
     const int labelW = static_cast<int>(260.0f * s);
     const auto labelRect = juce::Rectangle<float>(cx - labelW * 0.5f, static_cast<float>(labelY),
                                                   static_cast<float>(labelW), static_cast<float>(labelH));
 
-    g.setFont(juce::Font(juce::FontOptions((unlocked ? 17.0f : 14.0f) * s).withStyle("Bold")));
+    g.setFont(juce::Font(juce::FontOptions((unlocked ? 14.5f : 13.0f) * s).withStyle("Regular")));
     if (!unlocked)
-    {
-        g.setColour(juce::Colour(0xffff4d9d));
-    }
-    else if (displayRoot >= 0 && isPoweredOn)
-    {
-        juce::ColourGradient scaleGrad(juce::Colour(0xff00f0ff), labelRect.getX(), labelRect.getCentreY(),
-                                       juce::Colour(0xffff2ed1), labelRect.getRight(), labelRect.getCentreY(), false);
-        scaleGrad.addColour(0.35, juce::Colour(0xff3b82f6));
-        scaleGrad.addColour(0.70, juce::Colour(0xff9d4eff));
-        g.setGradientFill(scaleGrad);
-    }
+        g.setColour(juce::Colour(0xffff66a8));
     else
-    {
-        g.setColour(juce::Colour(isPoweredOn ? 0xff7be8ff : 0xff5a5e6c));
-    }
+        g.setColour(juce::Colour(isPoweredOn ? 0xfff2f7ff : 0xff5a5e6c));
     g.drawText(scaleLine, labelRect.toNearestInt(), juce::Justification::centred, true);
 }
 
@@ -1209,14 +1197,22 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
 
     static constexpr const char* kVarNames[5] = { "Triad", "7th", "9th", "1st Inv", "2nd Inv" };
     const int varW = 68;
-    const auto varRect = juce::Rectangle<int>(bX + bW - varW, bY + 2, varW, bH - 4);
+    const auto varRect = juce::Rectangle<int>(bX + bW - varW, bY + 3, varW, bH - 6);
     variationBtn.setBounds(varRect);
     variationBtn.setAlpha(0.0f);
-    g.setColour(chordVariationMode > 0 ? juce::Colour(0x24cbd0dc) : juce::Colour(0xff0f0f0f));
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0xff14161f) : juce::Colour(0xff07080b));
     g.fillRoundedRectangle(varRect.toFloat(), 5.0f);
-    g.setColour(chordVariationMode > 0 ? juce::Colour(0x80cbd0dc) : juce::Colour(0x2aeeeeee));
-    g.drawRoundedRectangle(varRect.toFloat(), 5.0f, 1.0f);
-    g.setColour(chordVariationMode > 0 ? juce::Colour(0xffffffff) : juce::Colour(0xff9aa0b0));
+    {
+        const auto vf = varRect.toFloat();
+        const float vAlpha = (chordVariationMode > 0) ? 0.95f : 0.65f;
+        juce::ColourGradient vbGrad(juce::Colour(0xff00f0ff).withAlpha(vAlpha), vf.getX(), vf.getCentreY(),
+                                    juce::Colour(0xffff2ed1).withAlpha(vAlpha), vf.getRight(), vf.getCentreY(), false);
+        vbGrad.addColour(0.35, juce::Colour(0xff2d7eff).withAlpha(vAlpha));
+        vbGrad.addColour(0.70, juce::Colour(0xff8b3dff).withAlpha(vAlpha));
+        g.setGradientFill(vbGrad);
+        g.drawRoundedRectangle(vf, 5.0f, 1.0f);
+    }
+    g.setColour(chordVariationMode > 0 ? juce::Colour(0xffffffff) : juce::Colour(0xffc0c6d6));
     g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
     g.drawText(kVarNames[juce::jlimit(0, 4, chordVariationMode)], varRect, juce::Justification::centred, false);
 
@@ -1776,9 +1772,9 @@ void DetectorAudioProcessorEditor::resized()
     pianoLeft.setBounds(centerKeyTriggerBtn.getX() - ringGap - symW, pianoY, symW, pianoH);
     pianoRight.setBounds(rightPianoX, pianoY, symW, pianoH);
 
-    // Power button positioned neatly below the colorful Scale readout
+    // Power button positioned lower with breathing room beneath the thin ice-white Scale readout
     const int arcBotY = centerKeyTriggerBtn.getBottom() + static_cast<int>(16.0f * s);
-    const int powerY = juce::jmax(arcBotY + static_cast<int>(28.0f * s), (arcBotY + deckTopY - 28) / 2 + static_cast<int>(12.0f * s));
+    const int powerY = juce::jmin(deckTopY - 38, juce::jmax(arcBotY + static_cast<int>(38.0f * s), (arcBotY + deckTopY - 28) / 2 + static_cast<int>(18.0f * s)));
     powerBtn.setBounds(w / 2 - 14, powerY, 28, 28);
     powerBtn.setAlpha(0.0f);
 

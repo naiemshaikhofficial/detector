@@ -79,7 +79,7 @@ juce_add_plugin(Detector
     FORMATS ${DETECTOR_FORMATS}
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Installer/Assets/app_icon_256.png"
-    PRODUCT_NAME "DETECTOR"
+    PRODUCT_NAME "Detector"
     DESCRIPTION "Professional Real-Time Musical Key & Scale Detection Plugin"
 )
 
