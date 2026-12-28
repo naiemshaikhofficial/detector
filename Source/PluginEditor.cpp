@@ -242,6 +242,15 @@ DetectorAudioProcessorEditor::DetectorAudioProcessorEditor(DetectorAudioProcesso
     };
     addAndMakeVisible(soundBtn);
 
+    relativeModeBtn.setButtonText("");
+    relativeModeBtn.setTooltip("Toggle Relative & Borrowed Chords (vi/III, Secondary Dominants, Modal Interchange)");
+    relativeModeBtn.onClick = [this]()
+    {
+        showRelativeChords = !showRelativeChords;
+        repaint();
+    };
+    addAndMakeVisible(relativeModeBtn);
+
     variationBtn.setButtonText("");
     variationBtn.setTooltip("Cycle Scale Chord Variations: Triad / 7th / 9th / 1st Inv / 2nd Inv");
     variationBtn.onClick = [this]()
@@ -1219,14 +1228,35 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
     const int bW = scaleChordsStripBounds.getWidth();
 
     int curX = bX;
-    g.setColour(juce::Colour(0xff7a8090));
+    g.setColour(showRelativeChords ? juce::Colour(0xff00f0ff) : juce::Colour(0xff7a8090));
     g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
-    g.drawText("SCALE CHORDS", curX, bY, 84, bH, juce::Justification::centredLeft, false);
+    g.drawText(showRelativeChords ? "REL CHORDS" : "SCALE CHORDS", curX, bY, 84, bH, juce::Justification::centredLeft, false);
     curX += 88;
 
     static constexpr const char* kVarNames[5] = { "Triad", "7th", "9th", "1st Inv", "2nd Inv" };
     const int varW = 68;
+    const int relW = 36;
     const auto varRect = juce::Rectangle<int>(bX + bW - varW, bY + 3, varW, bH - 6);
+    const auto relRect = juce::Rectangle<int>(varRect.getX() - relW - 6, bY + 3, relW, bH - 6);
+
+    relativeModeBtn.setBounds(relRect);
+    relativeModeBtn.setAlpha(0.0f);
+    g.setColour(showRelativeChords ? juce::Colour(0xff14161f) : juce::Colour(0xff07080b));
+    g.fillRoundedRectangle(relRect.toFloat(), 5.0f);
+    {
+        const auto rf = relRect.toFloat();
+        const float rAlpha = showRelativeChords ? 1.0f : 0.65f;
+        juce::ColourGradient rbGrad(juce::Colour(0xff00f0ff).withAlpha(rAlpha), rf.getX(), rf.getCentreY(),
+                                    juce::Colour(0xffff2ed1).withAlpha(rAlpha), rf.getRight(), rf.getCentreY(), false);
+        rbGrad.addColour(0.35, juce::Colour(0xff2d7eff).withAlpha(rAlpha));
+        rbGrad.addColour(0.70, juce::Colour(0xff8b3dff).withAlpha(rAlpha));
+        g.setGradientFill(rbGrad);
+        g.drawRoundedRectangle(rf, 5.0f, 1.0f);
+    }
+    g.setColour(showRelativeChords ? juce::Colour(0xff00f0ff) : juce::Colour(0xffc0c6d6));
+    g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    g.drawText("Rel", relRect, juce::Justification::centred, false);
+
     variationBtn.setBounds(varRect);
     variationBtn.setAlpha(0.0f);
     g.setColour(chordVariationMode > 0 ? juce::Colour(0xff14161f) : juce::Colour(0xff07080b));
@@ -1249,14 +1279,16 @@ void DetectorAudioProcessorEditor::drawScaleChordsStrip(juce::Graphics& g)
     {
         g.setColour(juce::Colour(0xff525666));
         g.setFont(juce::Font(juce::FontOptions(10.0f)));
-        g.drawText("Detect a key to unlock its 7 compatible scale chords (click to hear, drag to DAW)",
-                   curX, bY, bW - 88 - varW - 10, bH, juce::Justification::centredLeft, false);
+        g.drawText("Detect a key to unlock its 7 compatible scale & relative chords (click to hear, drag to DAW)",
+                   curX, bY, bW - 88 - varW - relW - 18, bH, juce::Justification::centredLeft, false);
         return;
     }
 
-    const auto chords = buildDiatonicScaleChords(displayRoot, displayScale, chordVariationMode);
+    const auto chords = showRelativeChords
+                            ? buildRelativeScaleChords(displayRoot, displayScale, chordVariationMode)
+                            : buildDiatonicScaleChords(displayRoot, displayScale, chordVariationMode);
     currentDiatonicCount = static_cast<int>(std::min<size_t>(7, chords.size()));
-    const int availW = (bX + bW - varW - 14) - curX;
+    const int availW = (relRect.getX() - 10) - curX;
     const int pillW = std::min(90, std::max(54, (availW - 6 * 9) / std::max(1, currentDiatonicCount)));
 
     for (int i = 0; i < currentDiatonicCount; ++i)

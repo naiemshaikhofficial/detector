@@ -376,6 +376,102 @@ inline std::vector<DiatonicChordInfo> buildDiatonicScaleChords(int scaleRoot, in
     return out;
 }
 
+// Compute the exact Relative Major / Minor scale for any of the 31 scales
+inline std::pair<int, int> computeRelativeScale(int scaleRoot, int scaleType) noexcept
+{
+    if (scaleRoot < 0 || scaleRoot >= 12)
+        return { -1, 0 };
+
+    if (scaleType == static_cast<int>(ScaleType::PentatonicMajor))
+        return { (scaleRoot + 9) % 12, static_cast<int>(ScaleType::PentatonicMinor) };
+    if (scaleType == static_cast<int>(ScaleType::PentatonicMinor))
+        return { (scaleRoot + 3) % 12, static_cast<int>(ScaleType::PentatonicMajor) };
+
+    const bool isMajorFamily = (scaleType == static_cast<int>(ScaleType::Major)
+                             || scaleType == static_cast<int>(ScaleType::Lydian)
+                             || scaleType == static_cast<int>(ScaleType::Mixolydian)
+                             || scaleType == static_cast<int>(ScaleType::MajorBlues)
+                             || scaleType == static_cast<int>(ScaleType::Bilawal)
+                             || scaleType == static_cast<int>(ScaleType::Yaman)
+                             || scaleType == static_cast<int>(ScaleType::Khamaj)
+                             || scaleType == static_cast<int>(ScaleType::Ajam));
+    if (isMajorFamily)
+        return { (scaleRoot + 9) % 12, static_cast<int>(ScaleType::Minor) };
+
+    const bool isMinorFamily = (scaleType == static_cast<int>(ScaleType::Minor)
+                             || scaleType == static_cast<int>(ScaleType::HarmonicMinor)
+                             || scaleType == static_cast<int>(ScaleType::MelodicMinor)
+                             || scaleType == static_cast<int>(ScaleType::Dorian)
+                             || scaleType == static_cast<int>(ScaleType::Phrygian)
+                             || scaleType == static_cast<int>(ScaleType::Locrian)
+                             || scaleType == static_cast<int>(ScaleType::Blues)
+                             || scaleType == static_cast<int>(ScaleType::Asavari)
+                             || scaleType == static_cast<int>(ScaleType::Kafi)
+                             || scaleType == static_cast<int>(ScaleType::Bhairavi)
+                             || scaleType == static_cast<int>(ScaleType::Nahawand)
+                             || scaleType == static_cast<int>(ScaleType::Kurd));
+    if (isMinorFamily)
+        return { (scaleRoot + 3) % 12, static_cast<int>(ScaleType::Major) };
+
+    const auto parent = computeParentRootScale(scaleRoot, scaleType);
+    if (parent.second == static_cast<int>(ScaleType::Major))
+        return { (parent.first + 9) % 12, static_cast<int>(ScaleType::Minor) };
+    return { (parent.first + 3) % 12, static_cast<int>(ScaleType::Major) };
+}
+
+// Build 7 accurate Relative, Secondary-Dominant & Modal-Interchange Chords for the active key
+inline std::vector<DiatonicChordInfo> buildRelativeScaleChords(int scaleRoot, int scaleType, int variationMode)
+{
+    std::vector<DiatonicChordInfo> out;
+    if (scaleRoot < 0 || scaleRoot >= 12)
+        return out;
+
+    const auto rel = computeRelativeScale(scaleRoot, scaleType);
+    const bool isMajorCtx = (rel.second == static_cast<int>(ScaleType::Minor));
+
+    struct RelSpec { int semi; int qTriad; int q7th; int q9th; const char* roman; };
+    static constexpr RelSpec kMajorRel[7] = {
+        { 9,  static_cast<int>(ChordQuality::Minor), static_cast<int>(ChordQuality::Min7), static_cast<int>(ChordQuality::Min9), "vi (rel)" },
+        { 4,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Dom7), static_cast<int>(ChordQuality::Dom7), "V/vi"     },
+        { 10, static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7), static_cast<int>(ChordQuality::Maj9), "bVII"     },
+        { 5,  static_cast<int>(ChordQuality::Minor), static_cast<int>(ChordQuality::Min7), static_cast<int>(ChordQuality::Min9), "iv"       },
+        { 8,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7), static_cast<int>(ChordQuality::Maj9), "bVI"      },
+        { 3,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7), static_cast<int>(ChordQuality::Maj9), "bIII"     },
+        { 2,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Dom7), static_cast<int>(ChordQuality::Dom7), "V/V"      }
+    };
+    static constexpr RelSpec kMinorRel[7] = {
+        { 3,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7),   static_cast<int>(ChordQuality::Maj9),   "III (rel)" },
+        { 10, static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Dom7),   static_cast<int>(ChordQuality::Dom7),   "V/III"     },
+        { 5,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Dom7),   static_cast<int>(ChordQuality::Dom7),   "IV (dor)"  },
+        { 7,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Dom7),   static_cast<int>(ChordQuality::Dom7),   "V (harm)"  },
+        { 2,  static_cast<int>(ChordQuality::Dim),   static_cast<int>(ChordQuality::Min7b5), static_cast<int>(ChordQuality::Min7b5), "ii°"       },
+        { 1,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7),   static_cast<int>(ChordQuality::Maj9),   "bII"       },
+        { 0,  static_cast<int>(ChordQuality::Major), static_cast<int>(ChordQuality::Maj7),   static_cast<int>(ChordQuality::Maj9),   "I (pic)"   }
+    };
+
+    const auto* specs = isMajorCtx ? kMajorRel : kMinorRel;
+    out.reserve(7);
+    for (int i = 0; i < 7; ++i)
+    {
+        const int rPc = (scaleRoot + specs[i].semi) % 12;
+        int q = specs[i].qTriad;
+        if (variationMode == 1)      q = specs[i].q7th;
+        else if (variationMode == 2) q = specs[i].q9th;
+
+        int bass = -1;
+        if (variationMode == 3 || variationMode == 4)
+        {
+            std::array<int, 5> iv {};
+            const int cnt = getChordIntervals(q, iv);
+            if (variationMode == 3 && cnt >= 2) bass = (rPc + iv[1]) % 12;
+            if (variationMode == 4 && cnt >= 3) bass = (rPc + iv[2]) % 12;
+        }
+
+        out.push_back({ rPc, q, bass, juce::String(specs[i].roman) });
+    }
+    return out;
+}
+
 struct RankedScaleSlot
 {
     std::atomic<int> rootNote    { -1 };

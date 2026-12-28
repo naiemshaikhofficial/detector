@@ -577,6 +577,25 @@ int main()
         if (!pass25) ++failures;
     }
 
+    // 26. Relative Scale & Relative Chords Accuracy (C Major -> A Minor, G Minor -> Bb Major)
+    {
+        const auto relC = computeRelativeScale(0, static_cast<int>(ScaleType::Major));
+        const auto relG = computeRelativeScale(7, static_cast<int>(ScaleType::Minor));
+        const auto cRelTriads = buildRelativeScaleChords(0, static_cast<int>(ScaleType::Major), 0);
+        const auto cRel7ths   = buildRelativeScaleChords(0, static_cast<int>(ScaleType::Major), 1);
+        const auto gRel7ths   = buildRelativeScaleChords(7, static_cast<int>(ScaleType::Minor), 1);
+
+        const bool pass26 = (relC.first == 9 && relC.second == static_cast<int>(ScaleType::Minor)
+                             && relG.first == 10 && relG.second == static_cast<int>(ScaleType::Major)
+                             && cRelTriads.size() == 7
+                             && cRelTriads[0].rootNote == 9 && cRelTriads[0].quality == static_cast<int>(ChordQuality::Minor) // Am
+                             && cRel7ths[1].rootNote == 4 && cRel7ths[1].quality == static_cast<int>(ChordQuality::Dom7)     // E7 (V/vi)
+                             && gRel7ths[0].rootNote == 10 && gRel7ths[0].quality == static_cast<int>(ChordQuality::Maj7)    // Bbmaj7
+                             && gRel7ths[1].rootNote == 5 && gRel7ths[1].quality == static_cast<int>(ChordQuality::Dom7));   // F7 (V/III)
+        std::cout << "[" << (pass26 ? "PASS" : "FAIL") << "] 26. Relative Scale & Relative Chords Accuracy\n";
+        if (!pass26) ++failures;
+    }
+
     std::cout << "\nTotal failures: " << failures << "\n";
     return failures == 0 ? 0 : 1;
 }
