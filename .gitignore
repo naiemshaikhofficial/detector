@@ -1,6 +1,8 @@
 # Build & IDE artifacts
 build/
 build32/
+build_local_test/
+Installer/Output/
 out/
 .vs/
 *.user
