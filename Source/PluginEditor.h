@@ -572,6 +572,7 @@ private:
     juce::Rectangle<int> chordsStripBounds;
     juce::Rectangle<int> scaleChordsStripBounds;
     juce::Rectangle<int> dragMidiBounds;
+    juce::Rectangle<int> relativeScaleChipRect;
     juce::Rectangle<int> ringRepaintBounds;
     juce::Rectangle<int> leftRailBounds;
     juce::Rectangle<int> rightRailBounds;

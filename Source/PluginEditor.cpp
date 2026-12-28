@@ -1101,10 +1101,13 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
         }
     }
 
+    relativeScaleChipRect = {};
     const int pbTop = powerBtn.getY();
-    const int labelH = static_cast<int>(22.0f * s);
-    const int labelY = pbTop - labelH - static_cast<int>(10.0f * s);
-    const int labelW = static_cast<int>(260.0f * s);
+    const bool hasKey = (unlocked && isPoweredOn && displayRoot >= 0 && displayRoot < 12);
+    const int labelH = static_cast<int>(20.0f * s);
+    const int labelY = hasKey ? (pbTop - labelH - static_cast<int>(24.0f * s))
+                              : (pbTop - labelH - static_cast<int>(10.0f * s));
+    const int labelW = static_cast<int>(280.0f * s);
     const auto labelRect = juce::Rectangle<float>(cx - labelW * 0.5f, static_cast<float>(labelY),
                                                   static_cast<float>(labelW), static_cast<float>(labelH));
 
@@ -1114,6 +1117,34 @@ void DetectorAudioProcessorEditor::drawCenterKeyRing(juce::Graphics& g, const ju
     else
         g.setColour(juce::Colour(isPoweredOn ? 0xfff2f7ff : 0xff5a5e6c));
     g.drawText(scaleLine, labelRect.toNearestInt(), juce::Justification::centred, true);
+
+    // Clickable Relative Scale Chip directly below the detected Scale (e.g. "REL: B MINOR")
+    if (hasKey)
+    {
+        const auto rel = computeRelativeScale(displayRoot, displayScale);
+        if (rel.first >= 0 && rel.first < 12)
+        {
+            const juce::String relTxt = "REL: " + DetectorParameters::getNoteNames()[rel.first]
+                                      + " " + scaleTypeToString(rel.second).toUpperCase();
+            const int chipW = juce::jlimit(96, 170, static_cast<int>(relTxt.length() * 6.5f * s + 18.0f));
+            const int chipH = static_cast<int>(17.0f * s);
+            const int chipY = pbTop - chipH - static_cast<int>(5.0f * s);
+            relativeScaleChipRect = juce::Rectangle<int>(static_cast<int>(cx) - chipW / 2, chipY, chipW, chipH);
+            const auto cf = relativeScaleChipRect.toFloat();
+
+            g.setColour(juce::Colour(0xff07080b));
+            g.fillRoundedRectangle(cf, 5.0f);
+            juce::ColourGradient cbGrad(juce::Colour(0xaa00f0ff), cf.getX(), cf.getCentreY(),
+                                        juce::Colour(0xaaff2ed1), cf.getRight(), cf.getCentreY(), false);
+            cbGrad.addColour(0.5, juce::Colour(0xaa8b3dff));
+            g.setGradientFill(cbGrad);
+            g.drawRoundedRectangle(cf, 5.0f, 0.9f);
+
+            g.setColour(juce::Colour(0xffcbd5f0));
+            g.setFont(juce::Font(juce::FontOptions(9.5f * s).withStyle("Regular")));
+            g.drawText(relTxt, relativeScaleChipRect, juce::Justification::centred, true);
+        }
+    }
 }
 
 void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const juce::Rectangle<float>& /*area*/)
@@ -1158,11 +1189,10 @@ void DetectorAudioProcessorEditor::drawScaleAndNotesBar(juce::Graphics& g, const
         }
     }
 
+    const auto relScale = computeRelativeScale(displayRoot, displayScale);
     juce::String scaleLabel = "SCALE:  " + scaleName.toUpperCase();
-    if (displayParentRoot >= 0 && displayParentRoot < 12)
-        scaleLabel += "   |   ROOT: " + noteNames[displayParentRoot] + " " + scaleTypeToString(displayParentScale).toUpperCase();
-    else
-        scaleLabel += "   |   ROOT: LISTENING...";
+    if (relScale.first >= 0 && relScale.first < 12)
+        scaleLabel += "   |   REL: " + noteNames[relScale.first] + " " + scaleTypeToString(relScale.second).toUpperCase();
 
     const float cents = audioProcessor.getTelemetry().tuningOffsetCents.load(std::memory_order_relaxed);
     if (std::abs(cents) >= 4.0f)
@@ -1450,6 +1480,18 @@ void DetectorAudioProcessorEditor::mouseDown(const juce::MouseEvent& e)
     midiDragStarted = false;
     dragDiatonicIdx = -1;
     const auto pos = e.getPosition();
+
+    // 1-Click Relative Scale Swap Chip below center Scale readout
+    if (!relativeScaleChipRect.isEmpty() && relativeScaleChipRect.contains(pos) && displayRoot >= 0)
+    {
+        const auto rel = computeRelativeScale(displayRoot, displayScale);
+        if (rel.first >= 0 && rel.first < 12)
+        {
+            audioProcessor.applySelectedScale(rel.first, rel.second);
+            repaint();
+        }
+        return;
+    }
 
     // Scale Chords Palette: left-click to audition (Shift+click adds to progression, right-click opens menu)
     for (int i = 0; i < currentDiatonicCount; ++i)

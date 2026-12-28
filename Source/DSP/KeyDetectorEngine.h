@@ -118,6 +118,9 @@ private:
     std::vector<float> fftWorkspace;
     std::vector<float> windowTable;
     std::vector<float> magSpectrum;
+    std::vector<float> prevMagSpectrum;
+    float fluxEma { 0.0f };
+    bool hasPrevMag { false };
     int currentWindowSize { 0 };
 
     struct BinMapping

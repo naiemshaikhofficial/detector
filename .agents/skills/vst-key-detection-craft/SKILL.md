@@ -60,3 +60,10 @@ description: >-
   - Suppress harmonic ghosts at `p + 12` and `p + 19` if onset is within `+-15 ms` of `p` and salience `< 0.40 * salience(p)`.
 - **960 PPQ `juce::MidiFile` Export**:
   - Convert note timestamps (`startSec`, `endSec`) to integer ticks (`ppq = 960`, `tick = llround((sec * bpm / 60.0) * 960.0)`), enforce `endTick >= startTick + 1`, resolve same-pitch overlaps, call `seq.updateMatchedPairs()`, and export via `juce::TemporaryFile`.
+
+## 8. Transient-Gated HPCP & Visible 1-Click Relative Scale UX
+- **Spectral-Flux Transient Rejection & HPCP Noise Gate**:
+  - Compute positive half-wave spectral flux per frame; when flux spikes above `1.8x` running flux EMA (kick/snare/hi-hat attack), down-weight that frame's chroma contribution (`0.25x`) and skip updating global root EMA so drum transients never smear pitch classes.
+  - Band-limit HPCP to `60 Hz–3800 Hz`, zero bins below `0.18 * max` (`pcpThreshold`), and apply `nonLinear` power compression (`v^1.35`) to sharpen true harmonic peaks.
+- **1-Click Relative Scale Display & Swap**:
+  - Always display a clear, clickable **`REL: <Relative Key>`** chip directly below/beside the primary detected scale (e.g., `D MAJOR` + `[REL: B MINOR]`). Clicking it immediately swaps the active scale to its relative pair (`computeRelativeScale`), updating the piano, `SCALE CHORDS`, and `Bind`/`White Keys` without re-analyzing.

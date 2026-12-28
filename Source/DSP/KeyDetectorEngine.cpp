@@ -156,7 +156,8 @@ KeyDetectorEngine::KeyDetectorEngine(DetectorTelemetry& telemetryRef)
       frameScratch(kMaxFftSize, 0.0f),
       fftWorkspace(kMaxFftSize * 2, 0.0f),
       windowTable(kMaxFftSize, 0.0f),
-      magSpectrum(kMaxFftSize / 2 + 1, 0.0f)
+      magSpectrum(kMaxFftSize / 2 + 1, 0.0f),
+      prevMagSpectrum(kMaxFftSize / 2 + 1, 0.0f)
 {
     startThread(juce::Thread::Priority::normal);
 }
@@ -242,6 +243,9 @@ void KeyDetectorEngine::run()
             silentSamples = 0;
             hadSilenceGap = false;
             localMismatchStreak = 0;
+            fluxEma = 0.0f;
+            hasPrevMag = false;
+            std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
             prevMonoMidiNote = -1;
             monoConfirmStreak = 0;
             octaveJumpCandNote = -1;
@@ -426,6 +430,9 @@ void KeyDetectorEngine::run()
             globalModCandScale = 0;
             globalModStreak = 0;
             localMismatchStreak = 0;
+            fluxEma = 0.0f;
+            hasPrevMag = false;
+            std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
             telemetry.parentRootNote.store(-1, std::memory_order_relaxed);
         }
 
@@ -822,6 +829,21 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
     for (int k = 0; k <= numBins; ++k)
         magSpectrum[static_cast<size_t>(k)] = fftWorkspace[static_cast<size_t>(k)] * invNorm;
 
+    // Spectral-flux percussive transient detector (rejects kick/snare/hi-hat hits from smearing chroma)
+    float spectralFlux = 0.0f;
+    const int kFluxMin = juce::jlimit(1, numBins - 1, static_cast<int>(60.0f / binHz));
+    const int kFluxMax = juce::jlimit(kFluxMin + 1, numBins, static_cast<int>(4000.0f / binHz));
+    for (int k = kFluxMin; k <= kFluxMax; ++k)
+    {
+        const float diff = magSpectrum[static_cast<size_t>(k)] - prevMagSpectrum[static_cast<size_t>(k)];
+        if (diff > 0.0f)
+            spectralFlux += diff;
+        prevMagSpectrum[static_cast<size_t>(k)] = magSpectrum[static_cast<size_t>(k)];
+    }
+    const bool isTransientFrame = hasPrevMag && (spectralFlux > fluxEma * 1.85f) && (spectralFlux > 0.12f);
+    fluxEma = hasPrevMag ? (fluxEma * 0.85f + spectralFlux * 0.15f) : spectralFlux;
+    hasPrevMag = true;
+
     // Real-time YIN Single-Note Pitch + Octave Detector & Song Note Transcriber
     detectMonophonicPitchYIN(frameSamples, winSize, sr, rmsDb);
     const double frameT = isOfflinePass ? offlineTimelineSec : liveTimelineSec;
@@ -1006,17 +1028,24 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
                                            + 0.45f * (chroma36[static_cast<size_t>(left)] + chroma36[static_cast<size_t>(right)]);
     }
 
-    // Normalize frame chroma & bass chroma
+    // Normalize frame chroma + Essentia pcpThreshold (0.18) + nonLinear peak sharpening + transient gate
     float maxChroma = 0.0f;
     for (float v : frameChroma) maxChroma = std::max(maxChroma, v);
     if (maxChroma > 1e-6f)
     {
         for (size_t i = 0; i < 12; ++i)
         {
-            frameChroma[i] /= maxChroma;
-            telemetry.chromaEnergy[i].store(frameChroma[i], std::memory_order_relaxed);
+            float v = frameChroma[i] / maxChroma;
+            if (v < 0.08f)
+                v = 0.0f;
+            if (isTransientFrame)
+                v *= 0.25f;
+            frameChroma[i] = v;
+            telemetry.chromaEnergy[i].store(v, std::memory_order_relaxed);
         }
     }
+    if (isTransientFrame)
+        tonality *= 0.45f;
 
     float maxBass = 0.0f;
     for (float v : frameBassChroma) maxBass = std::max(maxBass, v);
@@ -1110,6 +1139,9 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
             else
             {
                 localMismatchStreak = 0;
+            fluxEma = 0.0f;
+            hasPrevMag = false;
+            std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
             }
         }
 
@@ -1137,6 +1169,9 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
                 lockedGlobalScale   = gCand.second;
                 globalModStreak     = 0;
                 localMismatchStreak = 0;
+            fluxEma = 0.0f;
+            hasPrevMag = false;
+            std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
             }
         }
         else if (gCand.first >= 0)
@@ -1163,6 +1198,9 @@ void KeyDetectorEngine::processFrame(const float* frameSamples, int winSize, dou
                     lockedGlobalScale   = gCand.second;
                     globalModStreak     = 0;
                     localMismatchStreak = 0;
+            fluxEma = 0.0f;
+            hasPrevMag = false;
+            std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
                 }
             }
             else
@@ -1773,6 +1811,9 @@ KeyAnalysisResult KeyDetectorEngine::analyzeOfflineBuffer(const float* samples, 
     offlineCfg.smoothingIdx  = 0;
 
     for (auto& tr : activeTracks) tr = {};
+    fluxEma = 0.0f;
+    hasPrevMag = false;
+    std::fill(prevMagSpectrum.begin(), prevMagSpectrum.end(), 0.0f);
     clearCapturedNotes();
     isOfflinePass = true;
     offlineTimelineSec = 0.0;
