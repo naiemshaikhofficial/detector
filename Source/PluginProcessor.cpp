@@ -29,17 +29,14 @@ DetectorAudioProcessor::DetectorAudioProcessor()
             if (params.powerEnabled != nullptr && params.powerEnabled->load(std::memory_order_relaxed) < 0.5f)
                 return;
 
-            if (std::abs(lastLoopbackSr.load(std::memory_order_relaxed) - sr) > 1.0)
-            {
-                lastLoopbackSr.store(sr, std::memory_order_relaxed);
-                keyEngine.prepare(sr, 2048);
-            }
+            if (std::abs(keyEngine.getSampleRate() - sr) > 1.0)
+                keyEngine.setSampleRate(sr);
 
             syncEngineConfig();
             telemetry.inputRmsDbL.store(rmsDbL, std::memory_order_relaxed);
             telemetry.inputRmsDbR.store(rmsDbR, std::memory_order_relaxed);
             telemetry.inputPeakDb.store(std::max(rmsDbL, rmsDbR), std::memory_order_relaxed);
-            telemetry.isAudioActive.store(true, std::memory_order_relaxed);
+            telemetry.isAudioActive.store(std::max(rmsDbL, rmsDbR) > -56.0f, std::memory_order_relaxed);
             keyEngine.pushAudioSamples(mono, numSamples);
         });
     }

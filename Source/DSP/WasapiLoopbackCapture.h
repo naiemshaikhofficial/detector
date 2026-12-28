@@ -136,6 +136,7 @@ private:
 
         std::vector<float> monoBuf;
         monoBuf.reserve(4096);
+        int emptyWaits = 0;
 
         while (!threadShouldExit())
         {
@@ -146,8 +147,16 @@ private:
             if (packetLength == 0)
             {
                 wait(10);
+                if (++emptyWaits >= 4 && callback)
+                {
+                    emptyWaits = 0;
+                    const int silFrames = static_cast<int>(sr * 0.02);
+                    monoBuf.assign(static_cast<size_t>(silFrames), 0.0f);
+                    callback(monoBuf.data(), silFrames, -60.0f, -60.0f, sr);
+                }
                 continue;
             }
+            emptyWaits = 0;
 
             while (packetLength > 0 && !threadShouldExit())
             {
@@ -158,43 +167,87 @@ private:
                 if (FAILED(captureClient->GetBuffer(&pData, &numFrames, &flags, nullptr, nullptr)))
                     break;
 
-                if (numFrames > 0 && callback && (flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0 && pData != nullptr)
+                if (numFrames > 0 && callback)
                 {
-                    monoBuf.resize(numFrames);
-                    double sumL = 0.0, sumR = 0.0;
-
-                    if (isFloat && pwfx->wBitsPerSample == 32)
+                    if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || pData == nullptr)
                     {
-                        const float* f = reinterpret_cast<const float*>(pData);
-                        for (UINT32 i = 0; i < numFrames; ++i)
-                        {
-                            const float sL = f[i * static_cast<UINT32>(numCh)];
-                            const float sR = (numCh > 1) ? f[i * static_cast<UINT32>(numCh) + 1] : sL;
-                            sumL += static_cast<double>(sL) * static_cast<double>(sL);
-                            sumR += static_cast<double>(sR) * static_cast<double>(sR);
-                            monoBuf[i] = 0.5f * (sL + sR);
-                        }
+                        monoBuf.assign(numFrames, 0.0f);
+                        callback(monoBuf.data(), static_cast<int>(numFrames), -60.0f, -60.0f, sr);
                     }
-                    else if (pwfx->wBitsPerSample == 16)
+                    else
                     {
-                        const int16_t* s16 = reinterpret_cast<const int16_t*>(pData);
-                        constexpr float inv32768 = 1.0f / 32768.0f;
-                        for (UINT32 i = 0; i < numFrames; ++i)
-                        {
-                            const float sL = static_cast<float>(s16[i * static_cast<UINT32>(numCh)]) * inv32768;
-                            const float sR = (numCh > 1) ? (static_cast<float>(s16[i * static_cast<UINT32>(numCh) + 1]) * inv32768) : sL;
-                            sumL += static_cast<double>(sL) * static_cast<double>(sL);
-                            sumR += static_cast<double>(sR) * static_cast<double>(sR);
-                            monoBuf[i] = 0.5f * (sL + sR);
-                        }
-                    }
+                        monoBuf.resize(numFrames);
+                        double sumL = 0.0, sumR = 0.0;
 
-                    const float rmsL = static_cast<float>(std::sqrt(sumL / static_cast<double>(numFrames)));
-                    const float rmsR = static_cast<float>(std::sqrt(sumR / static_cast<double>(numFrames)));
-                    const float dbL = juce::Decibels::gainToDecibels(rmsL, -60.0f);
-                    const float dbR = juce::Decibels::gainToDecibels(rmsR, -60.0f);
-                    if ((std::max)(dbL, dbR) > -56.0f)
+                        if (isFloat && pwfx->wBitsPerSample == 32)
+                        {
+                            const float* f = reinterpret_cast<const float*>(pData);
+                            for (UINT32 i = 0; i < numFrames; ++i)
+                            {
+                                const float sL = f[i * static_cast<UINT32>(numCh)];
+                                const float sR = (numCh > 1) ? f[i * static_cast<UINT32>(numCh) + 1] : sL;
+                                sumL += static_cast<double>(sL) * static_cast<double>(sL);
+                                sumR += static_cast<double>(sR) * static_cast<double>(sR);
+                                monoBuf[i] = 0.5f * (sL + sR);
+                            }
+                        }
+                        else if (!isFloat && pwfx->wBitsPerSample == 16)
+                        {
+                            const int16_t* s16 = reinterpret_cast<const int16_t*>(pData);
+                            constexpr float inv32768 = 1.0f / 32768.0f;
+                            for (UINT32 i = 0; i < numFrames; ++i)
+                            {
+                                const float sL = static_cast<float>(s16[i * static_cast<UINT32>(numCh)]) * inv32768;
+                                const float sR = (numCh > 1) ? (static_cast<float>(s16[i * static_cast<UINT32>(numCh) + 1]) * inv32768) : sL;
+                                sumL += static_cast<double>(sL) * static_cast<double>(sL);
+                                sumR += static_cast<double>(sR) * static_cast<double>(sR);
+                                monoBuf[i] = 0.5f * (sL + sR);
+                            }
+                        }
+                        else if (!isFloat && pwfx->wBitsPerSample == 24)
+                        {
+                            constexpr float inv8388608 = 1.0f / 8388608.0f;
+                            for (UINT32 i = 0; i < numFrames; ++i)
+                            {
+                                const size_t base = static_cast<size_t>(i) * static_cast<size_t>(numCh) * 3u;
+                                auto read24 = [&](size_t off) -> float
+                                {
+                                    int32_t v = static_cast<int32_t>(pData[off])
+                                              | (static_cast<int32_t>(pData[off + 1]) << 8)
+                                              | (static_cast<int32_t>(static_cast<int8_t>(pData[off + 2])) << 16);
+                                    return static_cast<float>(v) * inv8388608;
+                                };
+                                const float sL = read24(base);
+                                const float sR = (numCh > 1) ? read24(base + 3u) : sL;
+                                sumL += static_cast<double>(sL) * static_cast<double>(sL);
+                                sumR += static_cast<double>(sR) * static_cast<double>(sR);
+                                monoBuf[i] = 0.5f * (sL + sR);
+                            }
+                        }
+                        else if (!isFloat && pwfx->wBitsPerSample == 32)
+                        {
+                            const int32_t* s32 = reinterpret_cast<const int32_t*>(pData);
+                            constexpr float invMax = 1.0f / 2147483648.0f;
+                            for (UINT32 i = 0; i < numFrames; ++i)
+                            {
+                                const float sL = static_cast<float>(s32[i * static_cast<UINT32>(numCh)]) * invMax;
+                                const float sR = (numCh > 1) ? (static_cast<float>(s32[i * static_cast<UINT32>(numCh) + 1]) * invMax) : sL;
+                                sumL += static_cast<double>(sL) * static_cast<double>(sL);
+                                sumR += static_cast<double>(sR) * static_cast<double>(sR);
+                                monoBuf[i] = 0.5f * (sL + sR);
+                            }
+                        }
+                        else
+                        {
+                            std::fill(monoBuf.begin(), monoBuf.end(), 0.0f);
+                        }
+
+                        const float rmsL = static_cast<float>(std::sqrt(sumL / static_cast<double>(numFrames)));
+                        const float rmsR = static_cast<float>(std::sqrt(sumR / static_cast<double>(numFrames)));
+                        const float dbL = juce::Decibels::gainToDecibels(rmsL, -60.0f);
+                        const float dbR = juce::Decibels::gainToDecibels(rmsR, -60.0f);
                         callback(monoBuf.data(), static_cast<int>(numFrames), dbL, dbR, sr);
+                    }
                 }
 
                 captureClient->ReleaseBuffer(numFrames);

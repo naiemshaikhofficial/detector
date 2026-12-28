@@ -170,7 +170,7 @@ KeyDetectorEngine::~KeyDetectorEngine()
 
 void KeyDetectorEngine::prepare(double newSampleRate, int /*maxBlockSize*/)
 {
-    sampleRate = (newSampleRate > 8000.0) ? newSampleRate : 44100.0;
+    sampleRate.store((newSampleRate > 8000.0) ? newSampleRate : 44100.0, std::memory_order_relaxed);
     reset();
 }
 
@@ -268,8 +268,9 @@ void KeyDetectorEngine::run()
             manualTonalFrames = 0;
             manualTotalFrames = 0;
 
+            const double srNow = sampleRate.load(std::memory_order_relaxed);
             const float durSec = (cfg.analysisDurIdx == 0) ? 1.0f : (cfg.analysisDurIdx == 1 ? 1.8f : 3.0f);
-            manualTargetFrames = std::max(4, static_cast<int>(std::round((durSec * static_cast<float>(sampleRate)) / static_cast<float>(hopSize))));
+            manualTargetFrames = std::max(4, static_cast<int>(std::round((durSec * static_cast<float>(srNow)) / static_cast<float>(hopSize))));
 
             // Immediately analyze up to `manualTargetFrames` from recent audio already in analysisRing!
             const int maxHistoryFrames = std::min(manualTargetFrames, (kAnalysisHistorySize - winSize) / hopSize);
@@ -290,7 +291,7 @@ void KeyDetectorEngine::run()
                 {
                     ++nonSilentFrames;
                     manualActive.store(true, std::memory_order_relaxed);
-                    processFrame(frameScratch.data(), winSize, sampleRate, cfg, true);
+                    processFrame(frameScratch.data(), winSize, srNow, cfg, true);
                 }
             }
 
@@ -318,12 +319,13 @@ void KeyDetectorEngine::run()
             }
         }
 
+        const double srNow = sampleRate.load(std::memory_order_relaxed);
         const int ready = fifo.getNumReady();
         if (ready <= 0)
         {
             telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
-            silentSamples += static_cast<int>(sampleRate * 0.025);
-            if (silentSamples >= static_cast<int>(sampleRate * 0.60))
+            silentSamples += static_cast<int>(srNow * 0.025);
+            if (silentSamples >= static_cast<int>(srNow * 0.60))
                 hadSilenceGap = true;
 
             if (manualActive.load(std::memory_order_relaxed) && manualTonalFrames >= 1)
@@ -372,7 +374,7 @@ void KeyDetectorEngine::run()
         if (chunkMax < 0.0015f) // < -56 dB silence / stopped loop
         {
             silentSamples += toRead;
-            if (silentSamples >= static_cast<int>(sampleRate * 0.60))
+            if (silentSamples >= static_cast<int>(srNow * 0.60))
                 hadSilenceGap = true;
 
             telemetry.isAnalyzing.store(false, std::memory_order_relaxed);
@@ -423,7 +425,7 @@ void KeyDetectorEngine::run()
                     frameScratch[static_cast<size_t>(n)] = analysisRing[static_cast<size_t>((startIdx + n) % kAnalysisHistorySize)];
 
                 const bool isManualCapture = manualActive.load(std::memory_order_relaxed);
-                processFrame(frameScratch.data(), winSize, sampleRate, cfg, isManualCapture);
+                processFrame(frameScratch.data(), winSize, srNow, cfg, isManualCapture);
             }
         }
     }

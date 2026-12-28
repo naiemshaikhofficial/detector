@@ -61,6 +61,8 @@ public:
     ~KeyDetectorEngine() override;
 
     void prepare(double newSampleRate, int maxBlockSize);
+    void setSampleRate(double sr) noexcept { if (sr > 8000.0) sampleRate.store(sr, std::memory_order_relaxed); }
+    double getSampleRate() const noexcept { return sampleRate.load(std::memory_order_relaxed); }
     void reset();
 
     // Real-time audio thread entry point (lock-free, allocation-free)
@@ -90,7 +92,7 @@ private:
 
     DetectorTelemetry& telemetry;
 
-    double sampleRate { 44100.0 };
+    std::atomic<double> sampleRate { 44100.0 };
 
     // Lock-free SPSC ring buffer (audio thread -> background DSP thread)
     static constexpr int kRingCapacity = 262144; // ~5.4s at 48kHz
