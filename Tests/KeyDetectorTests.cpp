@@ -596,6 +596,45 @@ int main()
         if (!pass26) ++failures;
     }
 
+    // 27. Complex Jazz Chord Extensions (C6, Cm11, G13, E7#9, G7b9) via real audio
+    {
+        auto testJazzAudio = [&](std::initializer_list<int> midiNotes) -> std::pair<int, int>
+        {
+            DetectorTelemetry jTel;
+            KeyDetectorEngine jEng(jTel);
+            jEng.prepare(sr, 512);
+            KeyDetectionConfig jCfg;
+            jCfg.windowSizeIdx = 2;
+            jCfg.smoothingIdx = 0;
+            std::vector<float> jBuf(static_cast<size_t>(sr * 1.2), 0.0f);
+            addChord(jBuf, 0, static_cast<int>(jBuf.size()), sr, midiNotes, 0.55f, 2);
+            jEng.analyzeOfflineBuffer(jBuf.data(), static_cast<int>(jBuf.size()), sr, jCfg);
+            if (jTel.chordCount.load() <= 0)
+                return { -1, -1 };
+            return { jTel.chordHistory[0].rootNote.load(), jTel.chordHistory[0].quality.load() };
+        };
+
+        const auto c6   = testJazzAudio({ 48, 60, 64, 67, 69 });     // C6
+        const auto cm11 = testJazzAudio({ 48, 60, 63, 67, 70, 77 }); // Cm11
+        const auto g13  = testJazzAudio({ 43, 59, 65, 69, 76 });     // G13 (R, 3, b7, 9, 13)
+        const auto e7s9 = testJazzAudio({ 40, 56, 59, 62, 67 });     // E7#9
+        const auto g7b9 = testJazzAudio({ 43, 59, 62, 65, 68 });     // G7b9
+
+        const bool pass27 = (c6.first == 0 && c6.second == static_cast<int>(ChordQuality::Sixth)
+                             && cm11.first == 0 && cm11.second == static_cast<int>(ChordQuality::MinorEleventh)
+                             && g13.first == 7 && g13.second == static_cast<int>(ChordQuality::Thirteenth)
+                             && e7s9.first == 4 && e7s9.second == static_cast<int>(ChordQuality::Dom7Sharp9)
+                             && g7b9.first == 7 && g7b9.second == static_cast<int>(ChordQuality::Dom7Flat9));
+
+        std::cout << "[" << (pass27 ? "PASS" : "FAIL") << "] 27. Complex Jazz Extensions"
+                  << " | C6=" << c6.first << "/" << c6.second
+                  << " Cm11=" << cm11.first << "/" << cm11.second
+                  << " G13=" << g13.first << "/" << g13.second
+                  << " E7#9=" << e7s9.first << "/" << e7s9.second
+                  << " G7b9=" << g7b9.first << "/" << g7b9.second << "\n";
+        if (!pass27) ++failures;
+    }
+
     std::cout << "\nTotal failures: " << failures << "\n";
     return failures == 0 ? 0 : 1;
 }

@@ -1,0 +1,49 @@
+name: Build macOS (AU + Universal VST3 + Standalone)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal arm64 + x86_64)
+        run: |
+          cmake -S . -B build-macos -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DDETECTOR_LOCAL_DEV_UNLOCK=OFF
+
+      - name: Build AU, VST3, Standalone & Unit Tests
+        run: |
+          cmake --build build-macos --config Release \
+            --target Detector_AU Detector_VST3 Detector_Standalone DetectorTests -j 4
+
+      - name: Run Unit Tests (DetectorTests)
+        run: ./build-macos/Release/DetectorTests
+
+      - name: Validate Audio Unit (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build-macos/Detector_artefacts/Release/AU/Detector.component ~/Library/Audio/Plug-Ins/Components/
+          auval -v aufx Dtct PrTy
+
+      - name: Package macOS Release Artifacts
+        run: |
+          mkdir -p dist-macos
+          cp -R build-macos/Detector_artefacts/Release/AU/Detector.component dist-macos/
+          cp -R build-macos/Detector_artefacts/Release/VST3/Detector.vst3 dist-macos/
+          cp -R build-macos/Detector_artefacts/Release/Standalone/Detector.app dist-macos/
+          cd dist-macos && zip -r ../Detector-macOS-Universal.zip .
+
+      - name: Upload macOS Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Detector-macOS-Universal
+          path: Detector-macOS-Universal.zip
+          retention-days: 30

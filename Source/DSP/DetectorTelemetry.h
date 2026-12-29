@@ -59,29 +59,45 @@ enum class ChordQuality : int
     Min9      = 9,
     Add9      = 10,
     SevenSus4 = 11,
-    Aug       = 12,
-    Min7b5    = 13
+    Aug        = 12,
+    Min7b5     = 13,
+    Sixth      = 14,
+    MinorSixth = 15,
+    Eleventh   = 16,
+    MinorEleventh = 17,
+    Thirteenth = 18,
+    Maj13      = 19,
+    Dom7Sharp9 = 20,
+    Dom7Flat9  = 21
 };
 
 inline juce::String chordQualitySuffix(int q)
 {
     switch (static_cast<ChordQuality>(q))
     {
-        case ChordQuality::Major:     return "";
-        case ChordQuality::Minor:     return "m";
-        case ChordQuality::Maj7:      return "maj7";
-        case ChordQuality::Min7:      return "m7";
-        case ChordQuality::Dom7:      return "7";
-        case ChordQuality::Sus4:      return "sus4";
-        case ChordQuality::Sus2:      return "sus2";
-        case ChordQuality::Dim:       return "dim";
-        case ChordQuality::Maj9:      return "maj9";
-        case ChordQuality::Min9:      return "m9";
-        case ChordQuality::Add9:      return "add9";
-        case ChordQuality::SevenSus4: return "7sus4";
-        case ChordQuality::Aug:       return "aug";
-        case ChordQuality::Min7b5:    return "m7b5";
-        default:                      return "";
+        case ChordQuality::Major:         return "";
+        case ChordQuality::Minor:         return "m";
+        case ChordQuality::Maj7:          return "maj7";
+        case ChordQuality::Min7:          return "m7";
+        case ChordQuality::Dom7:          return "7";
+        case ChordQuality::Sus4:          return "sus4";
+        case ChordQuality::Sus2:          return "sus2";
+        case ChordQuality::Dim:           return "dim";
+        case ChordQuality::Maj9:          return "maj9";
+        case ChordQuality::Min9:          return "m9";
+        case ChordQuality::Add9:          return "add9";
+        case ChordQuality::SevenSus4:     return "7sus4";
+        case ChordQuality::Aug:           return "aug";
+        case ChordQuality::Min7b5:        return "m7b5";
+        case ChordQuality::Sixth:         return "6";
+        case ChordQuality::MinorSixth:    return "m6";
+        case ChordQuality::Eleventh:      return "11";
+        case ChordQuality::MinorEleventh: return "m11";
+        case ChordQuality::Thirteenth:    return "13";
+        case ChordQuality::Maj13:         return "maj13";
+        case ChordQuality::Dom7Sharp9:    return "7#9";
+        case ChordQuality::Dom7Flat9:     return "7b9";
+        default:                          return "";
     }
 }
 
@@ -89,21 +105,29 @@ inline int getChordIntervals(int q, std::array<int, 5>& outIntervals) noexcept
 {
     switch (static_cast<ChordQuality>(q))
     {
-        case ChordQuality::Major:     outIntervals = { 0, 4, 7, 0, 0 }; return 3;
-        case ChordQuality::Minor:     outIntervals = { 0, 3, 7, 0, 0 }; return 3;
-        case ChordQuality::Maj7:      outIntervals = { 0, 4, 7, 11, 0 }; return 4;
-        case ChordQuality::Min7:      outIntervals = { 0, 3, 7, 10, 0 }; return 4;
-        case ChordQuality::Dom7:      outIntervals = { 0, 4, 7, 10, 0 }; return 4;
-        case ChordQuality::Sus4:      outIntervals = { 0, 5, 7, 0, 0 }; return 3;
-        case ChordQuality::Sus2:      outIntervals = { 0, 2, 7, 0, 0 }; return 3;
-        case ChordQuality::Dim:       outIntervals = { 0, 3, 6, 0, 0 }; return 3;
-        case ChordQuality::Maj9:      outIntervals = { 0, 4, 7, 11, 2 }; return 5;
-        case ChordQuality::Min9:      outIntervals = { 0, 3, 7, 10, 2 }; return 5;
-        case ChordQuality::Add9:      outIntervals = { 0, 4, 7, 2, 0 }; return 4;
-        case ChordQuality::SevenSus4: outIntervals = { 0, 5, 7, 10, 0 }; return 4;
-        case ChordQuality::Aug:       outIntervals = { 0, 4, 8, 0, 0 }; return 3;
-        case ChordQuality::Min7b5:    outIntervals = { 0, 3, 6, 10, 0 }; return 4;
-        default:                      outIntervals = { 0, 4, 7, 0, 0 }; return 3;
+        case ChordQuality::Major:         outIntervals = { 0, 4, 7, 0, 0 }; return 3;
+        case ChordQuality::Minor:         outIntervals = { 0, 3, 7, 0, 0 }; return 3;
+        case ChordQuality::Maj7:          outIntervals = { 0, 4, 7, 11, 0 }; return 4;
+        case ChordQuality::Min7:          outIntervals = { 0, 3, 7, 10, 0 }; return 4;
+        case ChordQuality::Dom7:          outIntervals = { 0, 4, 7, 10, 0 }; return 4;
+        case ChordQuality::Sus4:          outIntervals = { 0, 5, 7, 0, 0 }; return 3;
+        case ChordQuality::Sus2:          outIntervals = { 0, 2, 7, 0, 0 }; return 3;
+        case ChordQuality::Dim:           outIntervals = { 0, 3, 6, 0, 0 }; return 3;
+        case ChordQuality::Maj9:          outIntervals = { 0, 4, 7, 11, 2 }; return 5;
+        case ChordQuality::Min9:          outIntervals = { 0, 3, 7, 10, 2 }; return 5;
+        case ChordQuality::Add9:          outIntervals = { 0, 4, 7, 2, 0 }; return 4;
+        case ChordQuality::SevenSus4:     outIntervals = { 0, 5, 7, 10, 0 }; return 4;
+        case ChordQuality::Aug:           outIntervals = { 0, 4, 8, 0, 0 }; return 3;
+        case ChordQuality::Min7b5:        outIntervals = { 0, 3, 6, 10, 0 }; return 4;
+        case ChordQuality::Sixth:         outIntervals = { 0, 4, 7, 9, 0 }; return 4;
+        case ChordQuality::MinorSixth:    outIntervals = { 0, 3, 7, 9, 0 }; return 4;
+        case ChordQuality::Eleventh:      outIntervals = { 0, 4, 7, 10, 5 }; return 5;
+        case ChordQuality::MinorEleventh: outIntervals = { 0, 3, 7, 10, 5 }; return 5;
+        case ChordQuality::Thirteenth:    outIntervals = { 0, 4, 10, 2, 9 }; return 5;
+        case ChordQuality::Maj13:         outIntervals = { 0, 4, 11, 2, 9 }; return 5;
+        case ChordQuality::Dom7Sharp9:    outIntervals = { 0, 4, 7, 10, 3 }; return 5;
+        case ChordQuality::Dom7Flat9:     outIntervals = { 0, 4, 7, 10, 1 }; return 5;
+        default:                          outIntervals = { 0, 4, 7, 0, 0 }; return 3;
     }
 }
 
@@ -132,7 +156,8 @@ inline juce::String toRomanNumeral(int chordRoot, int chordQuality, int scaleRoo
     const int deg = (chordRoot - scaleRoot + 12) % 12;
     const auto q = static_cast<ChordQuality>(chordQuality);
     const bool isMinorFamily = (q == ChordQuality::Minor || q == ChordQuality::Min7
-                                || q == ChordQuality::Min9 || q == ChordQuality::Dim
+                                || q == ChordQuality::Min9 || q == ChordQuality::MinorSixth
+                                || q == ChordQuality::MinorEleventh || q == ChordQuality::Dim
                                 || q == ChordQuality::Min7b5);
 
     juce::String rn = isMinorFamily ? kLower[deg] : kUpper[deg];
@@ -142,9 +167,11 @@ inline juce::String toRomanNumeral(int chordRoot, int chordQuality, int scaleRoo
         rn += "o7";
     else if (q == ChordQuality::Aug)
         rn += "+";
-    else if (q == ChordQuality::Maj7 || q == ChordQuality::Maj9)
+    else if (q == ChordQuality::Maj7 || q == ChordQuality::Maj9 || q == ChordQuality::Maj13)
         rn += "M7";
-    else if (q == ChordQuality::Dom7 || q == ChordQuality::SevenSus4)
+    else if (q == ChordQuality::Dom7 || q == ChordQuality::SevenSus4
+             || q == ChordQuality::Eleventh || q == ChordQuality::Thirteenth
+             || q == ChordQuality::Dom7Sharp9 || q == ChordQuality::Dom7Flat9)
         rn += "7";
     return rn;
 }

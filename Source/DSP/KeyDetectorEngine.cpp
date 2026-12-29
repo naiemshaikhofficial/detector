@@ -1,3 +1,4 @@
+
 #include "KeyDetectorEngine.h"
 #include <algorithm>
 #include <cmath>
@@ -1519,21 +1520,29 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
                                            const std::array<float, 12>& bassChroma) noexcept
 {
     struct ChordTpl { int quality; std::array<int, 5> intervals; int count; };
-    static constexpr std::array<ChordTpl, 14> kTemplates = {{
-        { static_cast<int>(ChordQuality::Major),     { 0, 4, 7, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Minor),     { 0, 3, 7, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Maj7),      { 0, 4, 7, 11, 0 }, 4 },
-        { static_cast<int>(ChordQuality::Min7),      { 0, 3, 7, 10, 0 }, 4 },
-        { static_cast<int>(ChordQuality::Dom7),      { 0, 4, 7, 10, 0 }, 4 },
-        { static_cast<int>(ChordQuality::Sus4),      { 0, 5, 7, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Sus2),      { 0, 2, 7, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Dim),       { 0, 3, 6, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Maj9),      { 0, 4, 7, 11, 2 }, 5 },
-        { static_cast<int>(ChordQuality::Min9),      { 0, 3, 7, 10, 2 }, 5 },
-        { static_cast<int>(ChordQuality::Add9),      { 0, 4, 7, 2, 0 }, 4 },
-        { static_cast<int>(ChordQuality::SevenSus4), { 0, 5, 7, 10, 0 }, 4 },
-        { static_cast<int>(ChordQuality::Aug),       { 0, 4, 8, 0, 0 }, 3 },
-        { static_cast<int>(ChordQuality::Min7b5),    { 0, 3, 6, 10, 0 }, 4 }
+    static constexpr std::array<ChordTpl, 22> kTemplates = {{
+        { static_cast<int>(ChordQuality::Major),         { 0, 4, 7, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Minor),         { 0, 3, 7, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Maj7),          { 0, 4, 7, 11, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Min7),          { 0, 3, 7, 10, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Dom7),          { 0, 4, 7, 10, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Sus4),          { 0, 5, 7, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Sus2),          { 0, 2, 7, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Dim),           { 0, 3, 6, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Maj9),          { 0, 4, 7, 11, 2 }, 5 },
+        { static_cast<int>(ChordQuality::Min9),          { 0, 3, 7, 10, 2 }, 5 },
+        { static_cast<int>(ChordQuality::Add9),          { 0, 4, 7, 2, 0 }, 4 },
+        { static_cast<int>(ChordQuality::SevenSus4),     { 0, 5, 7, 10, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Aug),           { 0, 4, 8, 0, 0 }, 3 },
+        { static_cast<int>(ChordQuality::Min7b5),        { 0, 3, 6, 10, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Sixth),         { 0, 4, 7, 9, 0 }, 4 },
+        { static_cast<int>(ChordQuality::MinorSixth),    { 0, 3, 7, 9, 0 }, 4 },
+        { static_cast<int>(ChordQuality::Eleventh),      { 0, 4, 7, 10, 5 }, 5 },
+        { static_cast<int>(ChordQuality::MinorEleventh), { 0, 3, 7, 10, 5 }, 5 },
+        { static_cast<int>(ChordQuality::Thirteenth),    { 0, 4, 10, 2, 9 }, 5 },
+        { static_cast<int>(ChordQuality::Maj13),         { 0, 4, 11, 2, 9 }, 5 },
+        { static_cast<int>(ChordQuality::Dom7Sharp9),    { 0, 4, 7, 10, 3 }, 5 },
+        { static_cast<int>(ChordQuality::Dom7Flat9),     { 0, 4, 7, 10, 1 }, 5 }
     }};
 
     float totalEnergy = 0.0f;
@@ -1552,9 +1561,21 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
     const bool hasKey = (keyRoot >= 0 && keyRoot < 12);
     const auto keyMask = hasKey ? buildScaleNoteMask(keyRoot, keyScale) : std::array<bool, 12> {};
 
+    int strongestBassPc = -1;
+    float strongestBassEnergy = 0.15f;
+    for (int pc = 0; pc < 12; ++pc)
+    {
+        if (bassChroma[static_cast<size_t>(pc)] > strongestBassEnergy)
+        {
+            strongestBassEnergy = bassChroma[static_cast<size_t>(pc)];
+            strongestBassPc = pc;
+        }
+    }
+
     for (int root = 0; root < 12; ++root)
     {
-        const float bassBonus = bassChroma[static_cast<size_t>(root)] * 0.12f;
+        const float bassBonus = bassChroma[static_cast<size_t>(root)] * 0.22f
+                                + ((root == strongestBassPc) ? 0.12f : 0.0f);
         for (const auto& tpl : kTemplates)
         {
             float inSum = 0.0f;
@@ -1578,21 +1599,30 @@ void KeyDetectorEngine::detectAndPushChord(const std::array<float, 12>& chroma,
                     outSum += chroma[static_cast<size_t>(pc)];
 
             const float normIn = inSum / static_cast<float>(tpl.count);
-            const float penalty = outSum * 0.22f + static_cast<float>(tpl.count - presentTones) * 0.12f;
-            const float completeBonus = (presentTones == tpl.count) ? 0.18f : 0.0f;
+            const float penalty = outSum * 0.28f + static_cast<float>(tpl.count - presentTones) * 0.12f;
+            const float completeBonus = (presentTones == tpl.count)
+                                            ? (0.12f + 0.025f * static_cast<float>(tpl.count))
+                                            : 0.0f;
             float triadBias = 0.0f;
             if (tpl.quality == static_cast<int>(ChordQuality::Major) || tpl.quality == static_cast<int>(ChordQuality::Minor))
                 triadBias = 0.08f;
+            else if (tpl.quality == static_cast<int>(ChordQuality::Sixth) || tpl.quality == static_cast<int>(ChordQuality::MinorSixth))
+                triadBias = 0.05f;
             else if (tpl.quality == static_cast<int>(ChordQuality::Maj7) || tpl.quality == static_cast<int>(ChordQuality::Min7)
                      || tpl.quality == static_cast<int>(ChordQuality::Dom7) || tpl.quality == static_cast<int>(ChordQuality::Add9)
                      || tpl.quality == static_cast<int>(ChordQuality::SevenSus4))
                 triadBias = 0.02f;
-            else if (tpl.quality == static_cast<int>(ChordQuality::Maj9) || tpl.quality == static_cast<int>(ChordQuality::Min9))
+            else if (tpl.quality == static_cast<int>(ChordQuality::Maj9) || tpl.quality == static_cast<int>(ChordQuality::Min9)
+                     || tpl.quality == static_cast<int>(ChordQuality::Eleventh) || tpl.quality == static_cast<int>(ChordQuality::MinorEleventh)
+                     || tpl.quality == static_cast<int>(ChordQuality::Thirteenth) || tpl.quality == static_cast<int>(ChordQuality::Maj13)
+                     || tpl.quality == static_cast<int>(ChordQuality::Dom7Sharp9) || tpl.quality == static_cast<int>(ChordQuality::Dom7Flat9))
                 triadBias = 0.005f;
             else if (tpl.quality == static_cast<int>(ChordQuality::Dim) || tpl.quality == static_cast<int>(ChordQuality::Aug)
                      || tpl.quality == static_cast<int>(ChordQuality::Min7b5))
                 triadBias = -0.03f;
-            const float diatonicBonus = (hasKey && diatonicHits == tpl.count) ? 0.16f : 0.0f;
+            const float diatonicBonus = hasKey
+                ? (0.10f * static_cast<float>(diatonicHits) / static_cast<float>(tpl.count))
+                : 0.0f;
             const float score = normIn + bassBonus + triadBias + diatonicBonus + completeBonus - penalty;
 
             if (score > bestScore)
